@@ -50,6 +50,10 @@ COMPONENTS = [
     "GET /v1/events/{id}/reports",
     "GET /v1/reports/{id}",
     "POST /v1/events/{id}/report/submission",
+    # Contract delta Δ5 and Δ6, added to openapi.yaml in Phase 6.
+    "GET /v1/ledger/verifications",
+    "POST /v1/ledger/verifications",
+    "POST /v1/events/{id}/erasure",
 ]
 # model (own system only): the design requirements our team lists for Phase 5, from the Phase 4
 # design. docs/testing-interface/model-coverage.md maps each one to the tests that evaluate it.

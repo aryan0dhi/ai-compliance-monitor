@@ -2,6 +2,11 @@
 # it from the VM's static IP); Caddy obtains and renews the certificate itself.
 {$SITE_ADDRESS} {
 	encode gzip
+	# Bodies over 1 MB are refused with 413 before they reach the API (Phase 6 Q5: request-size
+	# limit). The largest legitimate body is a disposition with evidence text, far below this.
+	request_body {
+		max_size 1MB
+	}
 	# Tester service (course testing interface); the prefix is stripped, so /tester/test/run
 	# reaches the tester's /test/run.
 	handle_path /tester/* {

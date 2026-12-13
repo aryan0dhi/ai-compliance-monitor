@@ -37,8 +37,8 @@ Migration line: `0009` on main → `0010` (#73) → `0011` (#74) → `0012` (#75
 - **#72 phase 5 in `/v1/meta`:** done. Podmates' harnesses now run our Phase 5 steps (Ex-1's
   report, Ex-2's no-report). The event's own evidence hash (D-05) is still open; reports carry
   their own `evidence_sha256` (D-30).
-- **Chain head outside the database (REQ-06, §6.3):** follow-up to #74 (owner EthanBar25), noted as
-  a limit in D-27.
+- **Chain head outside the database (REQ-06, §6.3):** done in Phase 6 (D-32): the external
+  ledger anchor, `app/modules/ledger/anchor.py`.
 - **REQ-15 explicit elapsed-time field, REQ-10 configurable calendar:** both change the shared
   contract (B-15, B-10); pod decision first.
 - **PDF reports:** built (`format=pdf`, D-30). **Health dashboard:** Phase 2 §6.4 allows dropping it; needs pod agreement.

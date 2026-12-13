@@ -95,6 +95,18 @@ def test_requests_without_a_valid_key_are_401(api, method, path, header):
     assert resp.status_code == 401, resp.text
 
 
+@covers(reqs=["REQ-13"], endpoints=["POST /v1/metrics", "POST /v1/webhooks"])
+@pytest.mark.parametrize("header", [None, "Bearer not-a-real-key"])
+@pytest.mark.parametrize("path", ["/v1/metrics", "/v1/webhooks"])
+def test_b22_malformed_json_without_a_valid_key_is_401(api, path, header):
+    """B-22: authentication answers first, so a malformed body without a valid key is 401."""
+    headers = {"Content-Type": "application/json"}
+    if header:
+        headers["Authorization"] = header
+    resp = api.call("POST", path, as_=None, headers=headers, content=b"{not json")
+    assert resp.status_code == 401, resp.text
+
+
 @covers(reqs=["REQ-13"], endpoints=["POST /v1/metrics", "GET /v1/events"], model1=["DENIED"])
 def test_roles_are_enforced(api):
     assert send(api, 0.1, as_="viewer")[0].status_code == 403  # humans don't submit metrics
@@ -129,8 +141,18 @@ def test_discovery_identity_and_clock(api, test_routes):
 
 @covers(reqs=["REQ-13"], endpoints=["POST /v1/webhooks"], model1=["DENIED"], decision="D-13")
 def test_only_admins_register_webhooks(api):
+    """Monitored-system keys may never register webhooks (REQ-13: they only submit metrics).
+
+    Viewers are an open input of the Phase 5 contract delta (D-29): our service keeps them
+    admin-only (D-13), the delta lets them register. Either answer conforms, so the viewer call
+    only has to be authenticated and handled: 403, or 201/422 if the role check passed and the
+    verification ping decided. A 401 or a 5xx is still a failure.
+    """
     body = {"url": "https://example.com/hook", "event_types": ["flag_notification"]}
-    assert api.call("POST", "/v1/webhooks", as_="viewer", json=body).status_code == 403
+    if "system" in api.target.keys:
+        assert api.call("POST", "/v1/webhooks", as_="system", json=body).status_code == 403
+    viewer = api.call("POST", "/v1/webhooks", as_="viewer", json=body)
+    assert viewer.status_code in (201, 403, 422), viewer.text
 
 
 SENTINEL = "contract-sentinel-7f3a"
