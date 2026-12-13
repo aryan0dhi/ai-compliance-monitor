@@ -51,9 +51,14 @@ them privately. To revoke one, run on the VM:
 
 The stack also runs the course tester at `https://<SITE_ADDRESS>/tester`
 ([cross-team-testing.md §2a](cross-team-testing.md#2a-tester-service-testsetup-testrun-testreport)).
-Give it keys for the target's `/v1` API: issue a set with `issue-keys.sh tester`, then add
-`CONTRACT_SYSTEM_KEY` (loan-scorer), `CONTRACT_VIEWER_KEY` and `CONTRACT_ADMIN_KEY` to
-`/opt/compliance-monitor/deploy/gcp/.env` on the VM and run `sudo docker compose up -d tester`.
+Give it keys for the target's `/v1` API: issue a set with `issue-keys.sh tester`, then add all
+five to `/opt/compliance-monitor/deploy/gcp/.env` on the VM and run
+`sudo docker compose up -d tester`:
+`CONTRACT_SYSTEM_KEY` (loan-scorer), `CONTRACT_RESUME_RANKER_KEY`, `CONTRACT_VIEWER_KEY`,
+`CONTRACT_REVIEWER_KEY` and `CONTRACT_ADMIN_KEY`. Without the reviewer key every Phase 5 check
+in `test_phase5.py` is skipped, so AC-05, 08, 11, 13, 14, 16, 17 and 18 go unevaluated and the
+report's system, component, model and code coverage drop; the Model 5 scenarios that need a
+missing key fail instead of running (Ex-2 needs the resume-ranker key).
 To test our own system from it, use `target_url` `http://api:8000` (inside the VM) or the public
 URL; for those two the webhook checks (AC-02, AC-04) run too. To test a podmate's system, either put their keys in `.env` for that run, or mount a
 `TESTER_TARGETS_FILE` (§2a) into the tester container; the compose file mounts none by default.
