@@ -222,6 +222,7 @@ pytest tests/contract -m contract  # black-box suite against a live service (CON
 ruff check . && ruff format --check .
 mypy                            # app/ and the test doubles' Protocol conformance
 bandit -q -r app                # static security analysis
+shellcheck -x -S style $(git ls-files '*.sh')  # deploy and helper scripts
 pip-audit --skip-editable       # known-vulnerable dependencies
 ```
 

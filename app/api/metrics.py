@@ -90,6 +90,8 @@ def collect(session: Session, now: datetime) -> list[Metric]:
     )
 
     # Current disposition per event: the one with the highest seq.
+    # The queries below are concatenated only from these fixed constants; the one runtime value,
+    # :now, is a bound parameter. That is why the three B608 findings carry a nosec marker.
     current = (
         "WITH cur AS (SELECT DISTINCT ON (event_id) event_id, tier, deadline_utc "
         "FROM disposition ORDER BY event_id, seq DESC) "
@@ -104,7 +106,7 @@ def collect(session: Session, now: datetime) -> list[Metric]:
     ).add(
         _scalar(
             session,
-            current + "SELECT count(*) FROM cur JOIN event e ON e.id = cur.event_id "
+            current + "SELECT count(*) FROM cur JOIN event e ON e.id = cur.event_id "  # nosec B608
             f"WHERE e.state = 'DISPOSITIONED' AND {not_submitted}",
         )
     )
@@ -114,7 +116,7 @@ def collect(session: Session, now: datetime) -> list[Metric]:
     ).add(
         _scalar(
             session,
-            current + "SELECT count(*) FROM cur JOIN event e ON e.id = cur.event_id "
+            current + "SELECT count(*) FROM cur JOIN event e ON e.id = cur.event_id "  # nosec B608
             f"WHERE e.state = 'DISPOSITIONED' AND cur.deadline_utc < :now AND {not_submitted}",
             now=now,
         )
@@ -125,7 +127,7 @@ def collect(session: Session, now: datetime) -> list[Metric]:
     ).add(
         _scalar(
             session,
-            current + "SELECT EXTRACT(EPOCH FROM min(cur.deadline_utc) - :now) "
+            current + "SELECT EXTRACT(EPOCH FROM min(cur.deadline_utc) - :now) "  # nosec B608
             "FROM cur JOIN event e ON e.id = cur.event_id "
             f"WHERE e.state = 'DISPOSITIONED' AND cur.deadline_utc >= :now AND {not_submitted}",
             now=now,

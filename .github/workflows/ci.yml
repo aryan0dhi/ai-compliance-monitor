@@ -97,6 +97,12 @@ jobs:
         if: steps.detect.outputs.run == 'true' && steps.detect.outputs.has_py == 'true'
         run: mypy .
 
+      # SAST on the application code. Fails on any finding; a reviewed false positive carries an
+      # inline `# nosec <test id>` with its reason (app/api/metrics.py).
+      - name: Bandit
+        if: steps.detect.outputs.run == 'true' && steps.detect.outputs.has_py == 'true'
+        run: bandit -r app -q
+
       # Exit code 5 (no tests collected) fails: this only runs when test files exist.
       - name: Run tests with coverage
         if: steps.detect.outputs.run == 'true' && steps.detect.outputs.has_tests == 'true'
@@ -495,6 +501,37 @@ jobs:
 
       - name: Lint workflows
         run: ./actionlint -color
+
+  shellcheck:
+    name: Lint - ShellCheck
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-shellcheck-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Downloads ShellCheck and verifies its SHA-256 (recorded when this step was added; the
+      # project publishes no checksum file).
+      - name: Install ShellCheck
+        run: |
+          v=0.10.0
+          curl -sSfL -o shellcheck.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v${v}/shellcheck-v${v}.linux.x86_64.tar.xz"
+          echo "6c881ab0698e4e6ea235245f22832860544f17ba386442fe7e9d629f8cbedf87  shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf shellcheck.tar.xz --strip-components=1 "shellcheck-v${v}/shellcheck"
+
+      # Every tracked shell script, all severities, following sourced files.
+      - name: Lint shell scripts
+        run: |
+          set -eu
+          mapfile -t scripts < <(git ls-files '*.sh')
+          if [ "${#scripts[@]}" -eq 0 ]; then
+            echo "::notice::No tracked shell scripts; skipping."
+            exit 0
+          fi
+          ./shellcheck -x -S style "${scripts[@]}"
 
   container:
     name: Container - build & Trivy scan
