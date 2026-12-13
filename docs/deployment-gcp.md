@@ -30,7 +30,9 @@ deploy/gcp/deploy.sh                    # Git Bash on Windows: GCLOUD=gcloud.cmd
 
 It creates the IP, firewall rule and VM if they don't exist, uploads the **committed HEAD**,
 rebuilds the image and restarts the stack. Migrations run when the API starts. Data in the
-PostgreSQL volume survives redeploys. The script prints the URL, for example
+PostgreSQL volume and the `ledger_anchor` volume (the verified ledger head kept outside the
+database, D-32) survive redeploys. `remote-up.sh` also installs the daily backup cron
+(`deploy/gcp/backup.sh`). The script prints the URL, for example
 `https://34-123-45-67.sslip.io`.
 
 To see which commit is running, without logging in to the VM: `curl https://<SITE_ADDRESS>/v1/meta`.
@@ -88,6 +90,7 @@ gcloud compute firewall-rules delete compliance-monitor-web
   key required). For a production deployment set `APP_ENV=production`, which disables them and
   requires https webhooks.
 - `/docs` (OpenAPI UI) is public, as in development. The API itself requires keys.
-- Not yet done: scheduled backups (only the VM disk) and rate limiting. Signals, alerts, the
-  recommended backup schedule, recovery and the release checklist are in
-  [operations.md](operations.md).
+- Daily backups run from cron (`/etc/cron.d/compliance-backup`, 7-day retention; copied off the
+  VM only when `BACKUP_BUCKET` is set). Caddy limits request bodies to 1 MB.
+- Not yet done: rate limiting. Signals, alerts, backups, recovery and the release checklist are
+  in [operations.md](operations.md).

@@ -8,7 +8,7 @@ last one returns, 15 s per step.
 ## Setup (local, 2026-12-12)
 
 - Code: `main` at 5cf0a97 plus the Dockerfile pin (26bec6b); "after" rows also include the clock
-  fix (430b264). Python 3.13, PostgreSQL 16 (max_connections 100), test routes on, as on the
+  fix (2c2ca5d). Python 3.13, PostgreSQL 16 (max_connections 100), test routes on, as on the
   deployed instance (simulated clock installed).
 - One uvicorn process (as deployed) and the worker, both pinned to one CPU core with `taskset`;
   the load generator on the other core. PostgreSQL is not pinned and shares the cores.
@@ -19,7 +19,7 @@ last one returns, 15 s per step.
   `POST /v1/metrics` (event, ledger entry, notification outbox). Fresh `/v1/test/reset` per run.
 - Client timeout 45 s; "Errors" counts anything other than 200/201.
 
-## Finding: pool starvation through the simulated clock (fixed in 430b264)
+## Finding: pool starvation through the simulated clock (fixed in 2c2ca5d)
 
 With test routes on, a request already holding a pooled connection calls `clock.now()`; once a
 second the clock refreshed its offset on a *second* connection from the same pool while holding

@@ -193,9 +193,17 @@ production Protocols.
 | `GET /v1/events/{event_id}/audit` | REQ-14 | `[{actor_id, action, timestamp, seq}]` for one event. |
 | `GET /v1/ledger/export` | REQ-06 | Raw entries and hashes, paged with `after_seq`; re-verify with `scripts/verify_ledger_export.py`. |
 | `GET /v1/ledger/verify` | REQ-06 | `{valid, entries_checked, first_mismatch, head_seq, head_hash}`. |
+| `GET /v1/ledger/verifications`, `POST /v1/ledger/verifications` | REQ-06 | Scheduled and manual chain checks, each compared with the external ledger anchor (`head_check`); POST is reviewer only (Δ5, D-27, D-32). |
+| `POST /v1/events/{event_id}/disposition` | REQ-07, REQ-08b, REQ-09, REQ-10, REQ-13 | Reviewer only. Harm fields, tier and rationale; revisions are appended, never overwritten; sets the Article 73 deadline (D-22, D-23). |
+| `GET /v1/events/{event_id}/report` | REQ-08a, REQ-12 | Reviewer only. `pod-h-report-1` JSON, or `format=pdf`; `409 NO_DISPOSITION` before a disposition, `410 RECORD_ERASED` after erasure (D-29, D-30). |
+| `GET /v1/events/{event_id}/reports`, `GET /v1/reports/{report_id}` | REQ-12 | Every stored report version, and one version byte for byte (Δ3/Δ4). |
+| `POST /v1/events/{event_id}/report/submission` | REQ-12 | Reviewer only. Records the submission of the current version once (Δ3). |
+| `POST /v1/events/{event_id}/erasure` | REQ-16, REQ-05 | Reviewer only, after retention: destroys the event's key; the ledger still verifies (Δ6, D-28). |
 | `POST /v1/webhooks` | REQ-04 | Admin only; verification ping (`422` on failure); returns the HMAC signing secret once. |
 | `POST /v1/test/clock/advance`, `GET /v1/test/clock`, `POST /v1/test/reset` | Section 5.1 | Test environment only (`404` in production); admin only. |
-| `GET /healthz` | Q7.3 | Database connectivity and worker heartbeat. |
+| `GET /v1/meta`, `GET /v1/me` | discovery | Implemented phases and deployed `build` commit; the caller's `actor_id`, role and `system_id`. |
+| `GET /healthz` (aliases `/health`, `/v1/health`) | Q7.3, A1 | Database, worker heartbeat, version, last ledger verification, reset count. |
+| `GET /metrics` | operations | Prometheus text, readers only; the metrics are listed in [docs/operations.md](docs/operations.md). |
 
 Monitoring gaps (REQ-02) have no endpoint of their own: the worker creates `monitoring_gap`
 events, which appear in `GET /v1/events?type=monitoring_gap`. Roles, open contract details and
