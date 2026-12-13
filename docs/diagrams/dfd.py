@@ -11,7 +11,7 @@ import sys
 
 out = sys.argv[1]
 W, H = 1980, 1060
-parts = []
+parts: list[str] = []
 add = parts.append
 
 
@@ -34,7 +34,7 @@ def circ_edge(c, tx, ty):
     return cx + dx / d * r, cy + dy / d * r
 
 
-shapes = {}
+shapes: dict[str, tuple[str, tuple[float, ...]]] = {}
 
 
 def center(name):
@@ -107,7 +107,7 @@ def boundary(x, y, w, h, label, lx=None, ly=None):
     )
 
 
-flows = []
+flows: list[tuple[str, str, bool]] = []
 
 
 def flow(fid, a, b, both=False, red=False, via=None, lab=None, desc=""):
