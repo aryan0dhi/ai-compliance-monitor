@@ -257,7 +257,11 @@ def test_ac17_detection_and_deadline_visible_with_the_gap_between(phase5, test_r
 # --- Δ5: ledger verification runs ----------------------------------------------------------------
 
 
-@covers(reqs=["REQ-06"], endpoints=["POST /v1/ledger/verifications"], model4=["INV-7"])
+@covers(
+    reqs=["REQ-06"],
+    endpoints=["POST /v1/ledger/verifications", "GET /v1/ledger/verifications"],
+    model4=["INV-7"],
+)
 def test_a_reviewer_runs_a_ledger_verification_and_readers_list_it(phase5):
     run = phase5.call("POST", "/v1/ledger/verifications", as_="reviewer")
     assert run.status_code == 201, run.text
@@ -266,6 +270,120 @@ def test_a_reviewer_runs_a_ledger_verification_and_readers_list_it(phase5):
     assert listed.status_code == 200, listed.text
     assert listed.json()[0]["verification_id"] == run.json()["verification_id"]  # newest first
     assert phase5.call("POST", "/v1/ledger/verifications", as_="viewer").status_code == 403
+
+
+# --- AC-16: the whole chain, end to end, on one event ---------------------------------------------
+
+
+@covers(
+    reqs=["REQ-03", "REQ-04", "REQ-07", "REQ-08a", "REQ-08b", "REQ-09", "REQ-10", "REQ-12"],
+    acs=["AC-16"],
+    endpoints=[
+        "POST /v1/metrics",
+        "GET /v1/events/{id}",
+        "GET /v1/events/{id}/audit",
+        "POST /v1/events/{id}/disposition",
+        "GET /v1/events/{id}/report",
+        "POST /v1/events/{id}/report/submission",
+        "GET /v1/ledger/verify",
+    ],
+    model1=["FLAGGED", "DISPOSITIONED", "CLOSED"],
+    model4=["INV-7"],
+)
+def test_ac16_breach_to_submitted_report_and_the_not_serious_path(phase5, receiver):
+    """AC-16: one event id traced through breach, flag, notification, disposition, revision,
+    deadline and report to submission, with no stage skippable; then the not-serious path,
+    which must close the event without starting a deadline."""
+    api = phase5
+    # 1. Breach -> flagged event with every REQ-03 field.
+    event_id = flag(api)
+    event = api.call("GET", f"/v1/events/{event_id}", as_="viewer").json()
+    assert event["event_id"] == event_id and event["state"] in ("FLAGGED", "UNDER_REVIEW")
+    detected_at = event["detected_at"]
+
+    # 2. Notification reaches the reviewer's webhook (REQ-04), when this run can receive one.
+    if receiver.url is not None:
+
+        def notified():
+            return next(
+                (
+                    b
+                    for b in receiver.bodies()
+                    if event_id in (b.get("event_id"), b.get("event", {}).get("event_id"))
+                ),
+                None,
+            )
+
+        api.wait_for(notified, f"the flag notification for {event_id}")
+
+    # 3. No stage is skippable: no report before a disposition (REQ-08a).
+    early = report(api, event_id)
+    assert early.status_code == 409, early.text
+
+    # 4. Disposition: harm fields confirmed, OTHER_SERIOUS -> A + 15 days (REQ-07, 08b, 10).
+    first = dispose(api, event_id, "OTHER_SERIOUS")
+    anchor = parse(first["revision_history"][-1]["recorded_at"])
+    assert first["state"] == "DISPOSITIONED"
+    assert abs((parse(first["deadline_utc"]) - (anchor + timedelta(days=15))).total_seconds()) < 1
+
+    # 5. Revision to a stricter tier: both kept, deadline shortens from the ORIGINAL anchor.
+    revised = dispose(api, event_id, "DEATH")
+    history = revised["revision_history"]
+    assert [h["tier"] for h in history] == ["OTHER_SERIOUS", "DEATH"], history
+    assert history[-1]["previous_tier"] == "OTHER_SERIOUS"
+    assert abs((parse(revised["deadline_utc"]) - (anchor + timedelta(days=10))).total_seconds()) < 1
+    assert revised["detected_at"] == detected_at  # set once
+
+    # 6. Submission-ready report of the current determination (REQ-12), schema-valid.
+    current = report(api, event_id)
+    assert current.status_code == 200, current.text
+    body = current.json()
+    SCHEMA.validate(body)
+    assert body["determination"]["tier"] == "DEATH"
+    assert parse(body["timestamps"]["detected_at"]) == parse(detected_at)
+
+    # 7. Submission of exactly those bytes.
+    sub = api.call(
+        "POST",
+        f"/v1/events/{event_id}/report/submission",
+        as_="reviewer",
+        json={
+            "report_id": current.headers["x-report-id"],
+            "json_sha256": hashlib.sha256(current.content).hexdigest(),
+            "report_type": "Initial",
+        },
+    )
+    assert sub.status_code == 201, sub.text
+
+    # 8. Every stage left an audit entry for this event, and the chain still verifies.
+    audit = api.call("GET", f"/v1/events/{event_id}/audit", as_="viewer")
+    assert audit.status_code == 200 and len(audit.json()) >= 5, audit.text  # flag, 2 dispositions,
+    # report assembled, submitted (plus views)
+    verify = api.call("GET", "/v1/ledger/verify", as_="viewer").json()
+    assert verify["valid"] is True, verify
+
+    # 9. The not-serious path: rationale required, closes the event, no deadline.
+    other = flag(api)
+    body = {
+        "tier": "NOT_SERIOUS",
+        "harm_fields": {name: {"status": "NOT_APPLICABLE"} for name in HARM_FIELDS},
+    }
+    no_reason = api.call("POST", f"/v1/events/{other}/disposition", as_="reviewer", json=body)
+    assert no_reason.status_code == 400, no_reason.text
+    closed = api.call(
+        "POST",
+        f"/v1/events/{other}/disposition",
+        as_="reviewer",
+        json={**body, "rationale": RATIONALE},
+    )
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["state"] == "CLOSED" and closed.json()["deadline_utc"] is None
+    # No Article 73 report for it: 409 here (Phase 2 Model 5 Ex-2, D-30); a service following
+    # the delta's NOT_SERIOUS_CLOSURE kind may return that report instead.
+    closure = report(api, other)
+    assert closure.status_code in (200, 409), closure.text
+    if closure.status_code == 200:
+        assert closure.json()["report_kind"] == "NOT_SERIOUS_CLOSURE"
 
 
 # --- REQ-05 / AC-05, REQ-16 / AC-18: retention and erasure (moves the clock six months: last) -----
@@ -280,6 +398,7 @@ def test_a_reviewer_runs_a_ledger_verification_and_readers_list_it(phase5):
         "GET /v1/events/{id}/report",
         "GET /v1/ledger/export",
         "GET /v1/ledger/verify",
+        "POST /v1/events/{id}/erasure",
     ],
     model4=["INV-7", "INV-10"],
 )

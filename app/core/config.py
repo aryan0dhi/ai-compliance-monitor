@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     worker_poll_interval_s: float = Field(default=5.0, gt=0)
     # Scheduled ledger verification (#71): seconds of service clock between checks (daily).
     ledger_check_interval_s: float = Field(default=86400.0, gt=0)
+    # File outside PostgreSQL holding the last verified chain head (app/modules/ledger/anchor.py).
+    # Unset disables external anchoring; deploy/gcp/compose.yaml sets it on its own volume.
+    ledger_anchor_path: str | None = None
     # /healthz reports the worker as stale when its last heartbeat is older than this.
     worker_stale_after_s: float = Field(default=60.0, gt=0)
 

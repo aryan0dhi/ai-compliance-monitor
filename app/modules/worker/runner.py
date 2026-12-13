@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.clock import Clock, SystemClock, get_clock
 from app.db.uow import SqlAlchemyUnitOfWork, UnitOfWork
+from app.modules.ledger.anchor import anchor_store_from_settings
 from app.modules.ledger.checks import LedgerCheckResult, run_ledger_check
 from app.modules.ledger.interface import LedgerWriter, get_ledger
 from app.modules.monitoring_gaps.service import GapSweepResult, sweep_gaps
@@ -101,6 +102,7 @@ class Worker:
                 clock=clock,
                 interval=self._ledger_check_interval,
                 max_delay=notify_max_delay(),
+                anchor_store=anchor_store_from_settings(),
             )
         except Exception:
             logger.exception("ledger check failed to run")

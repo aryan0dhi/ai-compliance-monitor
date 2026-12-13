@@ -50,7 +50,8 @@ COPY tester ./tester
 ARG GIT_SHA=unknown
 ENV GIT_SHA=$GIT_SHA
 
-RUN useradd --create-home --uid 1000 appuser && chmod +x scripts/*.sh
+RUN useradd --create-home --uid 1000 appuser && chmod +x scripts/*.sh \
+    && mkdir -p /var/lib/compliance/anchor && chown appuser /var/lib/compliance/anchor
 USER appuser
 
 EXPOSE 8000

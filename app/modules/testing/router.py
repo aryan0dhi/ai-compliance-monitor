@@ -12,7 +12,7 @@ from app.core.types import LATEST_ACCEPTED_TIME, UtcDatetime
 from app.db.uow import UnitOfWork, get_uow
 from app.modules.auth.interface import Principal, Role, get_principal
 from app.modules.testing.clock import SimulatedClock, get_simulated_clock
-from app.modules.testing.service import reset_test_environment
+from app.modules.testing.service import ResetDeadlocked, reset_test_environment
 
 router = APIRouter(prefix="/test", tags=["test"])
 
@@ -93,6 +93,10 @@ def reset(
     clock: SimulatedClock = Depends(get_simulated_clock),
 ) -> Response:
     _require_admin(principal)
-    reset_test_environment(uow)
+    try:
+        reset_test_environment(uow)
+    except ResetDeadlocked as exc:
+        # Contract delta A6: 500 once every retry deadlocked; nothing was changed.
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
     clock.invalidate()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

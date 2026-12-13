@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import health, v1
+from app.api import health, metrics, v1
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
@@ -33,8 +33,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description="Post-market monitoring for high-risk AI systems (EU AI Act Art. 72-73).",
         lifespan=lifespan,
     )
-    register_error_handlers(app)
+    from app.modules.auth.interface import request_needs_auth_first
+
+    register_error_handlers(app, needs_auth_first=request_needs_auth_first)
     app.include_router(health.router)
+    app.include_router(metrics.router)
     app.include_router(v1.build_router(include_test_routes=test_routes, build=settings.git_sha))
     if test_routes:
         # Course cross-team testing interface, at the service root (D-19).
