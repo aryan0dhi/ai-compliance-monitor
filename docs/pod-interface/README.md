@@ -48,7 +48,9 @@ deployment provides.
   conflicts. A disallowed webhook URL is `400`; `422` only when the verification ping fails.
   `405` for a wrong method and `500` for a server fault. Every error, those included and `404`
   for an unknown path too, is JSON `{"detail": ...}`: a string, or for `400` a list of
-  `{loc, msg, type}`. It never echoes raw input, URLs or exception text. The course routes
+  `{loc, msg, type}`. Errors with a contract-delta code (Δ7: every `400`, and the
+  `409`/`410` codes such as `ALREADY_ERASED`) add `error_code` and `message` next to `detail`
+  (D-29). It never echoes raw input, URLs or exception text. The course routes
   (`/test/setup`, `/test/report`) keep their own `{message, source}` body. Ids are opaque strings of 1-64 characters from
   `[A-Za-z0-9._~-]`, not UUIDs. A well-formed `system_id` filter that names no system gives an
   empty `200`; a body `system_id` that is not the key's own is `403`; an id outside the
@@ -85,7 +87,9 @@ deployment provides.
   delay of `detected_at`. The default delay is 15 minutes of service-clock time. In a test
   deployment that is not advancing its clock, the delivery MUST also arrive within the settle
   time (B-21). Non-`2xx` responses are retried. Delivery is at least once; `notification_id`
-  identifies duplicates.
+  identifies duplicates. When a webhook first accepts a breach's `flag_notification`, the breach
+  moves `FLAGGED` → `UNDER_REVIEW` (Phase 4; **Proposed**, D-21). With no webhook it stays
+  `FLAGGED`.
 - **B-05 Retention, storage (REQ-05).** `retain_until` ≥ `detected_at` + 6 calendar months. An
   event stays retrievable until then, including after the test clock is advanced past 5 months
   29 days (AC-05).
@@ -129,25 +133,34 @@ deployment provides.
   tier moves it to `DISPOSITIONED`.
 - **B-09 Revisions (REQ-09, AC-10).** Every disposition after the first appends to
   `revision_history`, keeping the previous tier, the reviewer and the time. Nothing is
-  overwritten.
+  overwritten. **Proposed** (D-22): `revision_history` lists the first disposition too, with
+  `previous_tier = null`; field confirmations travel in the disposition body; a blank
+  `NOT_SERIOUS` rationale is `400`.
 - **B-10 Deadlines (REQ-10, AC-11).** `deadline_utc = A + days(tier)`, where `A` is the **first**
   assignment time and days are 10 (DEATH), 2 (CRITICAL_INFRASTRUCTURE_OR_WIDESPREAD) or 15
   (OTHER_SERIOUS). Days are calendar days (exactly 24 h each) by default. Revising to a stricter
   tier gives `min(current deadline, A + days(new tier))`. Revising to a less strict tier keeps the
   current deadline unless a `rationale` is given (otherwise `409`); with a rationale it becomes
-  `A + days(new tier)`.
+  `A + days(new tier)`. **Proposed** (D-23): stricter = fewer days, `NOT_SERIOUS` least strict;
+  `A` is the first serious assignment; the same tier again keeps the deadline; each
+  `revision_history` entry carries the deadline it set.
 - **B-11 Reminders (REQ-11, AC-12).** For a serious-tier event, each webhook registered for
   `reminder` receives exactly one delivery when service-clock time reaches 50 %, 80 % and 100 % of
-  the window from `A` to `deadline_utc`, and none at 49 %, 79 % or 99 %.
+  the window from `A` to `deadline_utc`, and none at 49 %, 79 % or 99 %. **Proposed** (D-24):
+  checkpoints passed together are all sent; after a revision the remaining checkpoints follow the
+  new deadline and sent ones aren't repeated; `CLOSED` events get none.
 - **B-15 Risk indicator (REQ-15, AC-17).** `detected_at` is set once at flagging and never
   changes; it stays visible next to `deadline_utc`.
 
 ### Phase 5
 
 - **B-12 Report (REQ-12, AC-13).** Once a serious tier is assigned, `GET /v1/events/{id}/report`
-  returns the event, the four harm fields, the determination, and `detected_at`,
-  `determination_at` and `assembled_at`, all non-null. Repeated calls return the same document.
-  Before a serious-tier disposition the call is `409` (REQ-08a).
+  returns the event, the four harm fields, the determination, and the detection, determination
+  and assembly times, all non-null. Repeated calls return the same document. Before a
+  serious-tier disposition the call is `409` (REQ-08a). Since D-30 the document follows the
+  contract delta's [report.schema.json](report.schema.json) (`pod-h-report-1`). The times are
+  `timestamps.detected_at`, `timestamps.determined_at` and `timestamps.assembled_at`, and the
+  harm fields use the schema's names (`health_safety_harm`, …).
 
 ### Repeatable testing
 
@@ -213,11 +226,15 @@ Each team adds its deployment to the pod registry with:
 | D-09 | One event per breaching sample (vs per episode) | Event and notification counts in AC-03/04/16 |
 | D-11 | Gap at exactly `k × interval` (inclusive) | AC-02 boundary |
 | D-12 | Gap states `GAP_OPEN`/`REVIEWER_NOTIFIED`/`GAP_CLOSED` | State assertions on gaps |
+| D-21 | Breach goes `UNDER_REVIEW` when its flag notification is first accepted | Ex-1/Ex-4 state assertions |
 | D-13 | Admin-only webhooks and test routes | Which key a harness uses |
 | D-14 | Common ledger hash rule (B-06) | Independent re-verification (Q4.3) |
 | D-16 | Standard fixtures and scenarios file (B-20, B-24) | Every test's inputs |
 | new | `/v1/meta`, `/v1/me`, `GET /v1/test/clock`, report submission, 30 s settle time (B-21) | Discovery, AC-15 identity, timing |
 | D-03 | `REPORT_READY`/`SUBMITTED` are not event states; the event stays `DISPOSITIONED` and the report carries `assembled_at`/`submitted_at` | Phase 5 assertions |
+| D-24 | Reminder catch-up, revisions and closing | AC-12 reminder counts |
+| D-23 | Tier order by days, `A` = first serious assignment, same tier keeps the deadline | Phase 4 deadline assertions |
+| D-22 | Full `revision_history`, blank rationale `400`, confirmations in the disposition body, Ex-2 confirms its fields first | Phase 4 disposition assertions |
 
 ## Changes from Phase 2 Section 5
 

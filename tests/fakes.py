@@ -21,10 +21,10 @@ from sqlalchemy.orm import object_mapper
 
 from app.modules.auth.models import ApiKey, AppUser
 from app.modules.auth.principal import Principal, Role
-from app.modules.events.models import OPEN_GAP_STATES, Event, EventType
+from app.modules.events.models import OPEN_GAP_STATES, Event, EventState, EventType
 from app.modules.events.repository import EventFilters
 from app.modules.ledger.chain import GENESIS_HASH, compute_entry_hash
-from app.modules.ledger.models import LedgerEntry, LedgerEntryType
+from app.modules.ledger.models import LedgerCheck, LedgerEntry, LedgerEntryType
 from app.modules.metrics.models import MetricSample
 from app.modules.notifications.delivery import SendResult
 from app.modules.notifications.models import (
@@ -34,7 +34,14 @@ from app.modules.notifications.models import (
     Webhook,
 )
 from app.modules.notifications.outbox import build_notification
-from app.modules.review.models import HarmField, HarmFieldName
+from app.modules.records.models import RecordKey
+from app.modules.review.models import (
+    Disposition,
+    HarmField,
+    HarmFieldName,
+    Report,
+    ReportSubmission,
+)
 from app.modules.systems.models import MonitoredSystem
 from app.modules.thresholds.models import ThresholdVersion
 
@@ -82,6 +89,20 @@ class FakeMetricRepository:
             if s.system_id == system_id and s.received_at > after
         ]
         return min(times, default=None)
+
+    def in_window(
+        self, system_id: UUID, metric_name: str, start: datetime, end: datetime
+    ) -> list[MetricSample]:
+        return sorted(
+            (
+                s
+                for s in self.rows.values()
+                if s.system_id == system_id
+                and s.metric_name == metric_name
+                and start <= s.sampled_at <= end
+            ),
+            key=lambda s: s.sampled_at,
+        )
 
 
 class FakeThresholdRepository:
@@ -137,6 +158,10 @@ class FakeEventRepository:
     def open_gap_for_system(self, system_id: UUID) -> Event | None:
         return next((e for e in self.open_gaps() if e.system_id == system_id), None)
 
+    def ids_in_state(self, state: EventState) -> list[UUID]:
+        found = [e for e in self.rows.values() if e.state == state]
+        return [e.id for e in sorted(found, key=lambda e: (e.detected_at, e.id))]
+
     def list(self, filters: EventFilters, *, limit: int, offset: int) -> tuple[list[Event], int]:
         matches = [
             e
@@ -165,6 +190,98 @@ class FakeHarmFieldRepository:
         order = [n.value for n in HarmFieldName]
         found = [f for (e, _), f in self.rows.items() if e == event_id]
         return sorted(found, key=lambda f: order.index(f.name))
+
+
+class FakeDispositionRepository:
+    def __init__(self) -> None:
+        self.rows: dict[tuple[UUID, int], Disposition] = {}
+
+    def add(self, disposition: Disposition) -> None:
+        key = (disposition.event_id, disposition.seq)
+        if key in self.rows:
+            raise ValueError(f"duplicate disposition {key}")  # the primary key in SQL
+        self.rows[key] = disposition
+
+    def for_event(self, event_id: UUID) -> list[Disposition]:
+        return sorted((d for (e, _), d in self.rows.items() if e == event_id), key=lambda d: d.seq)
+
+
+class FakeLedgerCheckRepository:
+    def __init__(self) -> None:
+        self.rows: list[LedgerCheck] = []
+
+    def add(self, check: LedgerCheck) -> None:
+        self.rows.append(check)
+
+    def latest(self) -> LedgerCheck | None:
+        return max(self.rows, key=lambda c: c.checked_at, default=None)
+
+    def latest_valid(self) -> LedgerCheck | None:
+        return max((c for c in self.rows if c.valid), key=lambda c: c.checked_at, default=None)
+
+    def newest_first(self) -> list[LedgerCheck]:
+        return sorted(self.rows, key=lambda c: (-c.checked_at.timestamp(), str(c.id)))
+
+
+class FakeReportRepository:
+    def __init__(self) -> None:
+        self.rows: dict[tuple[UUID, int], Report] = {}
+
+    def add(self, report: Report) -> None:
+        key = (report.event_id, report.disposition_seq)
+        if key in self.rows:
+            raise ValueError(f"duplicate report {key}")  # the primary key in SQL
+        self.rows[key] = report
+
+    def get(self, event_id: UUID, disposition_seq: int) -> Report | None:
+        return self.rows.get((event_id, disposition_seq))
+
+    def by_id(self, report_id: UUID) -> Report | None:
+        return next((r for r in self.rows.values() if r.id == report_id), None)
+
+    def for_event(self, event_id: UUID) -> list[Report]:
+        return sorted(
+            (r for (e, _), r in self.rows.items() if e == event_id),
+            key=lambda r: r.disposition_seq,
+        )
+
+
+class FakeSubmissionRepository:
+    def __init__(self) -> None:
+        self.rows: list[ReportSubmission] = []
+
+    def add(self, submission: ReportSubmission) -> None:
+        if any(s.report_id == submission.report_id for s in self.rows):
+            raise ValueError("duplicate submission")  # uq on report_id in SQL
+        self.rows.append(submission)
+
+    def for_event(self, event_id: UUID) -> list[ReportSubmission]:
+        return sorted(
+            (s for s in self.rows if s.event_id == event_id),
+            key=lambda s: (s.submitted_at, str(s.id)),
+        )
+
+
+class FakeRecordKeyRepository:
+    def __init__(self, events: FakeEventRepository) -> None:
+        self.rows: dict[UUID, RecordKey] = {}
+        self._events = events
+
+    def get(self, event_id: UUID) -> RecordKey | None:
+        return self.rows.get(event_id)
+
+    def add(self, key: RecordKey) -> None:
+        if key.event_id in self.rows:
+            raise ValueError(f"duplicate record key {key.event_id}")  # the primary key in SQL
+        self.rows[key.event_id] = key
+
+    def live_past_retention(self, now: datetime) -> list[UUID]:
+        live = [
+            self._events.rows[k.event_id]
+            for k in self.rows.values()
+            if k.destroyed_at is None and self._events.rows[k.event_id].retain_until <= now
+        ]
+        return [e.id for e in sorted(live, key=lambda e: (e.retain_until, e.id))]
 
 
 class FakeAuthRepository:
@@ -201,6 +318,9 @@ class FakeLedgerRepository:
 
     def for_event(self, event_id: UUID) -> list[LedgerEntry]:
         return sorted((e for e in self.entries if e.event_id == event_id), key=lambda e: e.seq)
+
+    def head(self) -> LedgerEntry | None:
+        return max(self.entries, key=lambda e: e.seq, default=None)
 
 
 class FakeWebhookRepository:
@@ -252,6 +372,13 @@ class FakeNotificationRepository:
         due.sort(key=lambda t: (t[1].deliver_by, t[0].next_attempt_at))
         return due[:limit]
 
+    def reminder_percents(self, event_id: UUID) -> set[int]:
+        return {
+            n.reminder_percent
+            for n in self.rows.values()
+            if n.event_id == event_id and n.reminder_percent is not None
+        }
+
     def count_undelivered_due_between(self, after: datetime, until: datetime) -> int:
         delivered = {
             d.notification_id
@@ -277,8 +404,13 @@ class FakeUnitOfWork:
         self.thresholds = FakeThresholdRepository()
         self.events = FakeEventRepository()
         self.harm_fields = FakeHarmFieldRepository()
+        self.dispositions = FakeDispositionRepository()
+        self.reports = FakeReportRepository()
+        self.record_keys = FakeRecordKeyRepository(self.events)
+        self.report_submissions = FakeSubmissionRepository()
         self.auth = FakeAuthRepository()
         self.ledger = FakeLedgerRepository()
+        self.ledger_checks = FakeLedgerCheckRepository()
         self.webhooks = FakeWebhookRepository()
         self.notifications = FakeNotificationRepository(self.webhooks)
         self.commits = 0
@@ -291,8 +423,13 @@ class FakeUnitOfWork:
             self.thresholds,
             self.events,
             self.harm_fields,
+            self.dispositions,
+            self.reports,
+            self.record_keys,
+            self.report_submissions,
             self.auth,
             self.ledger,
+            self.ledger_checks,
             self.webhooks,
             self.notifications,
         ]
@@ -532,3 +669,13 @@ if TYPE_CHECKING:
     )
     _sender: WebhookSender = RecordingSender()
     _clock: Clock = FixedClock(datetime.now())
+
+
+def opened(uow: Any, event_id: UUID | str, purpose: str, stored: str | None) -> str | None:
+    """A stored personal-data value opened with its event's key (REQ-16). Fails unless the
+    stored value is sealed, so tests check both that it's unreadable and what it says."""
+    from app.modules.records.crypto import is_token
+    from app.modules.records.service import open_vault
+
+    assert stored is None or is_token(stored), f"stored in clear: {stored!r}"
+    return open_vault(uow, UUID(str(event_id))).reveal(purpose, stored)

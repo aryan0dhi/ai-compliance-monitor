@@ -23,6 +23,7 @@ services:
       context: .
       args:
         INSTALL_DEV: "true"
+        GIT_SHA: ${GIT_SHA:-unknown}
     env_file: .env
     environment:
       POSTGRES_HOST: db
@@ -53,6 +54,7 @@ services:
       context: .
       args:
         INSTALL_DEV: "true"
+        GIT_SHA: ${GIT_SHA:-unknown}
     command: ["python", "-m", "app.worker"]
     env_file: .env
     environment:
@@ -75,12 +77,14 @@ services:
       context: .
       args:
         INSTALL_DEV: "true"
+        GIT_SHA: ${GIT_SHA:-unknown}
     command: ["uvicorn", "tester.main:app", "--host", "0.0.0.0", "--port", "8100"]
     environment:
       CONTRACT_SYSTEM_KEY: ${CONTRACT_SYSTEM_KEY:-}
       CONTRACT_VIEWER_KEY: ${CONTRACT_VIEWER_KEY:-}
       CONTRACT_ADMIN_KEY: ${CONTRACT_ADMIN_KEY:-}
       CONTRACT_RESUME_RANKER_KEY: ${CONTRACT_RESUME_RANKER_KEY:-}
+      CONTRACT_REVIEWER_KEY: ${CONTRACT_REVIEWER_KEY:-}
       CONTRACT_SYSTEM_ID: ${CONTRACT_SYSTEM_ID:-550e8400-e29b-41d4-a716-446655440000}
       # Webhook checks need a receiver the target's worker can reach, e.g. on this network:
       # CONTRACT_WEBHOOKS=on CONTRACT_RECEIVER_BIND=0.0.0.0:8099

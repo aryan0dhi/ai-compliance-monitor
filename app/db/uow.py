@@ -15,7 +15,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.modules.auth.repository import AuthRepository, SqlAuthRepository
 from app.modules.events.repository import EventRepository, SqlEventRepository
-from app.modules.ledger.repository import LedgerRepository, SqlLedgerRepository
+from app.modules.ledger.repository import (
+    LedgerCheckRepository,
+    LedgerRepository,
+    SqlLedgerCheckRepository,
+    SqlLedgerRepository,
+)
 from app.modules.metrics.repository import MetricRepository, SqlMetricRepository
 from app.modules.notifications.repository import (
     NotificationRepository,
@@ -23,7 +28,17 @@ from app.modules.notifications.repository import (
     SqlWebhookRepository,
     WebhookRepository,
 )
-from app.modules.review.repository import HarmFieldRepository, SqlHarmFieldRepository
+from app.modules.records.repository import RecordKeyRepository, SqlRecordKeyRepository
+from app.modules.review.repository import (
+    DispositionRepository,
+    HarmFieldRepository,
+    ReportRepository,
+    SqlDispositionRepository,
+    SqlHarmFieldRepository,
+    SqlReportRepository,
+    SqlSubmissionRepository,
+    SubmissionRepository,
+)
 from app.modules.systems.repository import SqlSystemRepository, SystemRepository
 from app.modules.thresholds.repository import SqlThresholdRepository, ThresholdRepository
 
@@ -43,10 +58,20 @@ class UnitOfWork(Protocol):
     @property
     def harm_fields(self) -> HarmFieldRepository: ...
     @property
+    def dispositions(self) -> DispositionRepository: ...
+    @property
+    def reports(self) -> ReportRepository: ...
+    @property
+    def record_keys(self) -> RecordKeyRepository: ...
+    @property
+    def report_submissions(self) -> SubmissionRepository: ...
+    @property
     def auth(self) -> AuthRepository: ...
     # Read side only; entries are written through the LedgerWriter.
     @property
     def ledger(self) -> LedgerRepository: ...
+    @property
+    def ledger_checks(self) -> LedgerCheckRepository: ...
     @property
     def notifications(self) -> NotificationRepository: ...
     @property
@@ -76,8 +101,13 @@ class SqlAlchemyUnitOfWork:
         self.thresholds: ThresholdRepository = SqlThresholdRepository(session)
         self.events: EventRepository = SqlEventRepository(session)
         self.harm_fields: HarmFieldRepository = SqlHarmFieldRepository(session)
+        self.dispositions: DispositionRepository = SqlDispositionRepository(session)
+        self.reports: ReportRepository = SqlReportRepository(session)
+        self.record_keys: RecordKeyRepository = SqlRecordKeyRepository(session)
+        self.report_submissions: SubmissionRepository = SqlSubmissionRepository(session)
         self.auth: AuthRepository = SqlAuthRepository(session)
         self.ledger: LedgerRepository = SqlLedgerRepository(session)
+        self.ledger_checks: LedgerCheckRepository = SqlLedgerCheckRepository(session)
         self.notifications: NotificationRepository = SqlNotificationRepository(session)
         self.webhooks: WebhookRepository = SqlWebhookRepository(session)
         return self

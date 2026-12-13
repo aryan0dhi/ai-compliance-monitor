@@ -5,7 +5,8 @@ Each pass:
 2. snapshots the due deliveries and sends them OUTSIDE any transaction (a slow webhook must not
    hold the ledger lock);
 3. records each result in its own transaction. A success also appends a NOTIFIED ledger entry and,
-   for a monitoring gap, moves the event from GAP_OPEN to REVIEWER_NOTIFIED (Model 1).
+   on the first accepted flag notification, moves a monitoring gap from GAP_OPEN to
+   REVIEWER_NOTIFIED (Model 1, D-12) and a threshold breach from FLAGGED to UNDER_REVIEW (D-21).
 
 Delivery is at-least-once: if the worker stops between sending and recording, the request is
 sent again. Receivers deduplicate on `notification_id`.
@@ -35,6 +36,13 @@ logger = logging.getLogger(__name__)
 BATCH_SIZE = 100
 MAX_BACKOFF = timedelta(minutes=5)
 
+# The first accepted flag notification tells the reviewer about the event (D-12, D-21). Only these
+# (type, state) pairs move; any later state (closed gap, reviewed breach) is left alone.
+FIRST_DELIVERY_MOVES: dict[tuple[str, str], EventState] = {
+    (EventType.MONITORING_GAP, EventState.GAP_OPEN): EventState.REVIEWER_NOTIFIED,
+    (EventType.THRESHOLD_BREACH, EventState.FLAGGED): EventState.UNDER_REVIEW,
+}
+
 
 def retry_delay(attempts: int) -> timedelta:
     """10 s, 20 s, 40 s, ... capped at 5 minutes."""
@@ -43,14 +51,24 @@ def retry_delay(attempts: int) -> timedelta:
 
 def delivery_body(notification: Notification) -> bytes:
     """The JSON a webhook receives. Stable bytes, so the signature can be checked."""
-    document = {
+    document: dict[str, object] = {
         "notification_id": str(notification.id),
         "notification_type": notification.notification_type,
-        "event_id": str(notification.event_id),
         "created_at": notification.created_at.isoformat(),
         "deliver_by": notification.deliver_by.isoformat(),
-        "event": notification.payload,
     }
+    if notification.event_id is None:
+        # A ledger alert (#71, pod LedgerAlertDelivery): about the ledger, not an event.
+        document["alert"] = notification.payload
+    else:
+        document["event_id"] = str(notification.event_id)
+        document["event"] = notification.payload
+    if notification.reminder_percent is not None and notification.reminder_deadline_utc:
+        # B-11: which checkpoint this is, and the deadline it counts towards.
+        document["reminder"] = {
+            "elapsed_percent": notification.reminder_percent,
+            "deadline_utc": notification.reminder_deadline_utc.isoformat(),
+        }
     return json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
@@ -144,7 +162,7 @@ def record_result(
                     "webhook delivery abandoned after %s attempts: %s",
                     delivery.attempts,
                     delivery.last_error,
-                    extra={"event_id": str(notification.event_id)},
+                    extra={"event_id": str(notification.event_id or "")},
                 )
             else:
                 delivery.next_attempt_at = now + retry_delay(delivery.attempts)
@@ -164,14 +182,13 @@ def record_result(
             "within_max_delay": within_deadline,
             "attempts": delivery.attempts,
         }
-        event = uow.events.get(notification.event_id)
+        event = uow.events.get(notification.event_id) if notification.event_id else None
         if (
             event is not None
-            and event.type == EventType.MONITORING_GAP
-            and event.state == EventState.GAP_OPEN
             and notification.notification_type == NotificationType.FLAG_NOTIFICATION
+            and (event.type, event.state) in FIRST_DELIVERY_MOVES
         ):
-            event.state = EventState.REVIEWER_NOTIFIED.value
+            event.state = FIRST_DELIVERY_MOVES[(event.type, event.state)].value
             payload["state"] = event.state
         ledger.append(
             uow.session,
@@ -184,7 +201,7 @@ def record_result(
             logger.error(
                 "REQ-04: notification delivered after its maximum delay (deliver_by %s)",
                 notification.deliver_by.isoformat(),
-                extra={"event_id": str(notification.event_id)},
+                extra={"event_id": str(notification.event_id or "")},
             )
         return DeliveryStatus.DELIVERED
 

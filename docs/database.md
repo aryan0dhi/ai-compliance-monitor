@@ -11,6 +11,15 @@ to [spec-decisions.md](spec-decisions.md).
 | `0003` | `app_user`, `api_key`, `ledger_entry`, `webhook`, `notification`, `notification_delivery`, `simulated_clock`, `worker_heartbeat`; gap columns/states on `event`; `gap_missed_intervals` on `monitored_system` | REQ-02, REQ-04, REQ-06, REQ-13, REQ-14 |
 | `0004` | `harm_fields` on `monitored_system` | REQ-07 (D-20) |
 | `0005` | `harm_field` | REQ-07 (B-07) |
+| `0006` | `disposition`; `DISPOSITION` ledger entry type | REQ-08a/b, REQ-09 (B-08, B-09) |
+| `0007` | `deadline_utc` on `disposition` (backfilled) | REQ-10 (B-10, D-23) |
+| `0008` | `reminder_percent`, `reminder_deadline_utc` on `notification` | REQ-11 (B-11, D-24) |
+| `0012` | `record_key`; `PERSONAL_DATA_ERASED` ledger entry type; seals existing personal text | REQ-16, REQ-05 (D-28) |
+| `0013` | `event_retention_guard` trigger on `event` | REQ-05, INV-10 (#69) |
+| `0014` | `RECORD_ERASED` ledger entry type | REQ-16, contract delta A4/Δ6 (D-29) |
+| `0015` | `WEBHOOK_REGISTERED` ledger entry type | REQ-14, contract delta Δ8 (D-29) |
+| `0016` | `trigger`, `head_check` on `ledger_check`; `reset_counter` | REQ-06, contract delta Δ5/A1 (D-29) |
+| `0017` | `report.id`; `report_submission` | REQ-12, contract delta Δ3/Δ4 (D-29) |
 
 ## Diagram
 
@@ -21,6 +30,9 @@ erDiagram
     monitored_system ||--o{ event : "has"
     threshold_version ||--o{ event : "breached by"
     metric_sample ||--o| event : "triggers (breach only)"
+    event ||--o{ harm_field : "Art. 3(49) fields (breach only)"
+    event ||--o{ disposition : "tiers, oldest first (breach only)"
+    disposition ||--o| report : "Article 73 report of a serious tier"
 
     monitored_system {
         uuid id PK
@@ -65,6 +77,36 @@ erDiagram
         text evidence_bundle_hash "nullable, D-05"
         timestamptz gap_started_at "gap only"
         timestamptz gap_ended_at "gap only, set when closed"
+    }
+    harm_field {
+        uuid event_id PK,FK
+        text name PK "one of the four Art. 3(49) fields"
+        text status "PENDING | CONFIRMED | NOT_APPLICABLE"
+        text prefill_evidence "nullable, D-20"
+        text evidence "nullable, the reviewer's"
+        uuid confirmed_by FK "nullable"
+        timestamptz confirmed_at "nullable"
+    }
+    disposition {
+        uuid event_id PK,FK
+        int seq PK "1, 2, ..."
+        text tier "DEATH | CRITICAL_INFRASTRUCTURE_OR_WIDESPREAD | OTHER_SERIOUS | NOT_SERIOUS"
+        text previous_tier "null only for seq 1"
+        uuid reviewer_id FK
+        text rationale "required for NOT_SERIOUS"
+        timestamptz recorded_at
+        timestamptz deadline_utc "null only for NOT_SERIOUS"
+    }
+    report {
+        uuid event_id PK,FK
+        int disposition_seq PK,FK "the disposition reported on"
+        text document "JSON text served by GET .../report, never rewritten"
+        text report_sha256 "sha256 of document"
+        timestamptz assembled_at
+        uuid assembled_by FK
+        timestamptz submitted_at "nullable, set once"
+        uuid submitted_by FK "nullable, with submitted_at"
+        text submission_note "nullable"
     }
 ```
 
@@ -138,14 +180,50 @@ The four Art. 3(49) fields of each breach event (B-07). Primary key `(event_id, 
 - Created in the flagging transaction, all four `PENDING`. `prefill_evidence` holds the breach's own
   facts for the fields the system lists in `monitored_system.harm_fields` (D-20), and is null for the
   rest. It is never changed afterwards.
-- `status` moves to `CONFIRMED` or `NOT_APPLICABLE` when a reviewer confirms the field (REQ-08a, #38),
-  with `confirmed_by`, `confirmed_at` and the reviewer's own `evidence`.
+- `status` moves to `CONFIRMED` or `NOT_APPLICABLE` when a reviewer confirms the field in a
+  disposition call (REQ-08a), with `confirmed_by`, `confirmed_at` and the reviewer's own `evidence`.
+  A later call may confirm a field again; the row then holds the latest confirmation and the
+  ledger keeps every one (D-22).
   `ck_harm_field_confirmed_at_matches_status` and `ck_harm_field_pending_has_no_reviewer` keep the
   confirmation columns consistent with `status`.
 - Monitoring-gap events have no rows (INV-12). Breach events flagged before migration 0005 have none
-  either; the API shows their `harm_fields` as null.
+  either; the API shows their `harm_fields` as null until their first disposition call, which
+  opens the four rows (without prefill) before applying the confirmations.
 - `event_id` and `confirmed_by` are `RESTRICT` foreign keys, so an event with harm fields can't be
   deleted.
+
+### `disposition` (module `review`, REQ-08a/b, REQ-09)
+Every tier a reviewer assigns to a breach event (B-08, B-09). Primary key `(event_id, seq)`.
+- Insert-only: each `POST /v1/events/{id}/disposition` adds a row with the next `seq` (from 1), so
+  a revision never overwrites the earlier tier. The latest row is the event's current tier, and
+  `GET /v1/events/{id}` lists every row as `revision_history`.
+- `previous_tier` is the tier the row replaced: null for the first row and set for every later one
+  (`ck_disposition_previous_tier_matches_seq`).
+- `tier` is one of the four Article 73 tiers; `NOT_SERIOUS` needs a non-blank `rationale`
+  (`ck_disposition_not_serious_has_rationale`).
+- `reviewer_id` references `app_user`; `recorded_at` is the clock time of the call. The event row
+  is locked while a disposition is recorded, so concurrent calls get consecutive numbers.
+- The row, the harm-field confirmations, the event's new state (`DISPOSITIONED`, or `CLOSED` for
+  `NOT_SERIOUS`) and one `DISPOSITION` ledger entry commit in one transaction.
+- `deadline_utc` is the Article 73 deadline in force after that disposition (B-10, D-23); the
+  latest row's value is the event's `deadline_utc`. `A`, the anchor of every deadline, is the
+  `recorded_at` of the event's first serious-tier row. `ck_disposition_deadline_matches_tier`
+  requires a deadline for every serious tier and none for `NOT_SERIOUS`. Migration 0007
+  backfilled earlier rows by replaying each event's dispositions.
+
+### `report` (module `review`, REQ-12)
+The Article 73 report of one serious-tier disposition (B-12, D-25). Primary key
+`(event_id, disposition_seq)`, a RESTRICT foreign key to `disposition`, so a reported
+determination can't be deleted.
+- Inserted by the first `GET /v1/events/{id}/report` after that disposition; `document` is the
+  exact JSON text every later call returns, and `report_sha256` its sha256
+  (`ck_report_report_sha256_hex`). Nothing rewrites it: a revision gets a new row on its next
+  request.
+- `submitted_at` and `submitted_by` are set together, once, by
+  `POST /v1/events/{id}/report/submission` (`ck_report_submitted_by_matches_at`); a
+  `submission_note` needs a submission (`ck_report_note_needs_submission`).
+- Each assembly and submission writes one `REPORT_ASSEMBLED` / `REPORT_SUBMITTED` ledger entry in
+  the same transaction (migration 0009 adds both types).
 
 ### `app_user`, `api_key` (module `auth`, REQ-13)
 - `app_user.id` is the `actor_id` written to the ledger. `role` is `system | viewer | reviewer |
@@ -160,12 +238,49 @@ The four Art. 3(49) fields of each breach event (B-07). Primary key `(event_id, 
   (D-14). `event_id` references `event` with RESTRICT, so an audited event can't be deleted.
 - `actor_id` deliberately has no FK, so an export can be verified on its own.
 - Tampering is detected, not prevented (Ex-5, AC-06): `GET /v1/ledger/verify` re-walks the chain.
+- `entry_type` (`ck_ledger_entry_entry_type`): `FLAGGED`, `VIEW`, `GAP_OPENED`, `GAP_CLOSED`,
+  `NOTIFIED`, `DISPOSITION` (0006), `REPORT_ASSEMBLED`, `REPORT_SUBMITTED` (0009) and `REFUSED`
+  (0010: a refused disposition or report call on an existing event, D-26).
 
 ### `webhook`, `notification`, `notification_delivery` (module `notifications`, REQ-04)
 - `notification` is the outbox row written in the event's transaction; `deliver_by` = created +
   `NOTIFY_MAX_DELAY_S`. `dispatched_at` stays NULL until a subscribed webhook exists.
 - `notification_delivery` is one row per (notification, webhook), with status, attempts, the
   next attempt time and the last error. Partial indexes serve the worker's two queries.
+- **Reminders (REQ-11, migration 0008).** A `reminder` row records its checkpoint
+  (`reminder_percent`: 50, 80 or 100) and the deadline in force when it was queued
+  (`reminder_deadline_utc`); other types leave both NULL (`ck_notification_reminder_fields_match_type`).
+  `uq_notification_reminder_once` (unique on `event_id, reminder_percent` where set) sends each
+  checkpoint once per event, even after a revision moves the deadline.
+- **Ledger alerts (Ex-5, migration 0011).** A `ledger_alert` row is about the ledger, not an
+  event: it's the only type with `event_id` NULL (`ck_notification_event_id_matches_type`).
+  Webhooks may subscribe to it, and its delivery body has `alert` instead of `event_id`/`event`.
+
+### `ledger_check` (module `ledger`, REQ-06, migration 0011)
+One row per scheduled verification by the worker (#71, D-27). Insert-only.
+- `valid`, `entries_checked`, `first_mismatch`, and the verified head (`head_seq`, `head_hash`).
+  `problem` says what failed, and is set exactly when `valid` is false
+  (`ck_ledger_check_valid_iff_no_problem`).
+- The latest passing check's head is what the next one compares against, to catch entries
+  removed from the end of the chain.
+- `alerted` marks the first failure of an incident, which queued a `ledger_alert`
+  (`ck_ledger_check_only_failures_alert`).
+- It lives in the same database as the ledger, so someone with full database access could rewrite
+  both. Shipping the head to an outside store is still open (D-27).
+
+### `record_key` (module `records`, REQ-16, migration 0012)
+One row per event that holds personal data (D-28). Never deleted.
+- `wrapped_key` is the event's random AES-256 data key, encrypted (AES-GCM) with
+  `RECORD_KEY_MASTER_KEY` and bound to `event_id`. The plain data key is never stored.
+- Personal text is stored **sealed** with that key as `enc:v1:<base64url>` tokens:
+  `disposition.rationale`, `harm_field.evidence`, `report.document` and
+  `report.submission_note`. The same tokens go into the `DISPOSITION` and `REPORT_SUBMITTED`
+  ledger payloads, so ledger hashes are over ciphertext.
+- Erasure sets `wrapped_key` to NULL and `destroyed_at` to the service-clock time
+  (`ck_record_key_destroyed_has_no_key`). The sealed tokens stay where they are and can't be
+  opened any more; no row or ledger entry changes, so the chain still verifies (AC-18).
+- A reviewer can also erase on request once `retain_until` has passed
+  (`POST /v1/events/{id}/erasure`, D-29). Every erasure writes one `RECORD_ERASED` entry.
 
 ### Monitoring gaps (module `monitoring_gaps`, REQ-02) on `event`
 - `monitored_system.gap_missed_intervals` (default 3) sets the timeout per system.
@@ -178,9 +293,9 @@ The four Art. 3(49) fields of each breach event (B-07). Primary key `(event_id, 
 Single-row tables: the test environment's clock offset, shared by the API and the worker (D-16),
 and the worker's liveness for `/healthz`.
 
-## Retention (REQ-05): storage only
+## Retention (REQ-05) and erasure (REQ-16)
 
-Phase 3 implements the **storage** part of REQ-05:
+The **storage** part of REQ-05 (Phase 3):
 - `event.retain_until` is stored for every event. `app.modules.events.models.retain_until_for()`
   computes it as `detected_at` + 6 calendar months in UTC.
 - `ck_event_retain_until_min_6_months` makes the database reject any event whose `retain_until` is
@@ -188,13 +303,20 @@ Phase 3 implements the **storage** part of REQ-05:
   check doesn't depend on the connection's time zone.
 - `RESTRICT` foreign keys stop a monitored system, threshold version or triggering sample from being
   deleted while an event references it.
+- The `event_retention_guard` trigger (migration 0013, #69) refuses to `DELETE` an event before its
+  `retain_until`, or to move `retain_until` earlier, even by direct SQL. "Now" is the service
+  clock: database time plus the `simulated_clock` offset in the test environment. `TRUNCATE` (the
+  test reset) doesn't fire it.
 
-**Not implemented yet** (Phase 5, retention half of REQ-05; AC-05):
-- Nothing currently *prevents* deleting an `event` row or a non-triggering `metric_sample` before
-  `retain_until`, other than the foreign keys above.
-- No job removes data after its retention period, and nothing protects the ±1 h evidence-window
-  samples of an event (D-05).
-- Backup retention (Lightsail keeps 7 days of point-in-time restore) is not part of this.
+**End of retention** (REQ-16, D-28): the worker destroys an event's record key once the service
+clock reaches `max(retain_until, detected_at + 6 calendar months + 1 day)`
+(`records.service.erasure_due_at`), and writes one `PERSONAL_DATA_ERASED` ledger entry. The event
+and its metric data are kept (REQ-05 is a minimum); only its personal text becomes unreadable.
+
+**Not implemented yet** (#69, #68):
+- Nothing protects the ±1 h evidence-window samples of an event other than its triggering sample
+  (D-05, #68). Nothing deletes rows after retention: personal data is erased instead (D-28).
+- Backups: the GCP test deployment has only the VM disk; there is no database backup schedule.
 
 ## Extending the schema
 

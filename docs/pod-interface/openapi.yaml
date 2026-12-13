@@ -233,51 +233,133 @@ paths:
       operationId: getReport
       summary: Submission-ready Article 73 report
       description: |
-        Reviewer keys only (REQ-13). `409` while the event has no serious-tier disposition
-        (REQ-08a); the same bytes are returned on every call once assembled (B-12).
+        Reviewer keys only (REQ-13). `409 NO_DISPOSITION` while the event has no disposition
+        (REQ-08a), `409` while its current tier isn't serious; the same bytes are returned on
+        every call once assembled (B-12). Contract delta Δ2 (agreed, D-29): `format=json|pdf`,
+        the `ETag`/`X-Report-*` headers, `410 RECORD_ERASED` after erasure. `format=pdf` returns the PDF
+        of the same report (D-30).
       x-phase: 5
       x-reqs: [REQ-08a, REQ-12, REQ-13]
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema: { type: string, enum: [json, pdf], default: json }
       responses:
         "200":
           description: The report
+          headers:
+            ETag: { schema: { type: string } }
+            X-Report-Id: { schema: { type: string } }
+            X-Report-Version: { schema: { type: string } }
+            X-Report-Sha256: { schema: { type: string } }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Report" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
 
   /v1/events/{event_id}/report/submission:
     parameters:
       - $ref: "#/components/parameters/EventId"
     post:
       tags: [reports]
-      operationId: markReportSubmitted
-      summary: Record that the reviewer submitted the report to the authority
+      operationId: submitReport
+      summary: Record that the reviewer submitted a report version to the authority
       description: |
-        **Proposed** (Phase 2 Section 6.3 "allow reviewers to mark a report as submitted").
-        Reviewer keys only. Submission itself happens outside the system.
+        **Proposed** (contract delta Δ3, D-29). Reviewer keys only. Records a manual
+        submission of the event's current report version; sends nothing. The event's first
+        submission is `INITIAL`, later ones `FOLLOW_UP`. 409 codes: `NOT_SUBMITTABLE` (no
+        serious-tier determination), `REPORT_NOT_CURRENT`, `REPORT_HASH_MISMATCH`,
+        `REPORT_ALREADY_SUBMITTED`; 410 `RECORD_ERASED`.
       x-phase: 5
       x-reqs: [REQ-12, REQ-13]
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
               type: object
+              required: [report_id, json_sha256, report_type]
               properties:
-                note: { type: string, maxLength: 2000 }
+                report_id: { $ref: "#/components/schemas/Id" }
+                json_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+                report_type:
+                  type: string
+                  enum: [Initial, Follow up, Combined initial and final, Final (Reportable incident)]
+                expected_next_report_date: { type: string, format: date }
+                authority_reference: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "201":
+          description: The recorded submission
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [submission_id, report_id, event_id, submitted_by, submitted_at,
+                  submission_kind, report_type]
+                properties:
+                  submission_id: { $ref: "#/components/schemas/Id" }
+                  report_id: { $ref: "#/components/schemas/Id" }
+                  event_id: { $ref: "#/components/schemas/Id" }
+                  submitted_by: { $ref: "#/components/schemas/Id" }
+                  submitted_at: { type: string, format: date-time }
+                  submission_kind: { type: string, enum: [INITIAL, FOLLOW_UP] }
+                  report_type: { type: string }
+                  expected_next_report_date: { type: [string, "null"], format: date }
+                  authority_reference: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
+
+  /v1/events/{event_id}/reports:
+    parameters:
+      - $ref: "#/components/parameters/EventId"
+    get:
+      tags: [reports]
+      operationId: listReportVersions
+      summary: Every stored report version of the event (contract delta Δ4)
+      description: |
+        **Proposed** (D-29). Reviewer or viewer keys. A bare array, oldest first; `status` is
+        ASSEMBLED, SUBMITTED, SUPERSEDED or SUBMITTED_SUPERSEDED.
+      x-phase: 5
+      x-reqs: [REQ-12]
+      responses:
+        "200": { description: Report versions }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/reports/{report_id}:
+    parameters:
+      - name: report_id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    get:
+      tags: [reports]
+      operationId: getReportVersion
+      summary: One stored report version, as assembled (contract delta Δ4)
+      description: "**Proposed** (D-29). Reviewer keys only; 410 RECORD_ERASED after erasure."
+      x-phase: 5
+      x-reqs: [REQ-12, REQ-13]
       responses:
         "200":
-          description: The report with `submitted_at` set
+          description: The report version
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Report" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
 
   /v1/ledger/export:
     get:
@@ -317,6 +399,76 @@ paths:
               schema: { $ref: "#/components/schemas/LedgerVerify" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/ledger/verifications:
+    get:
+      tags: [audit]
+      operationId: listVerifications
+      summary: Every ledger verification run, scheduled or manual, newest first
+      description: "Contract delta Δ5 (D-29, agreed 2026-11-22). Readers (viewer, reviewer, admin)."
+      x-phase: 5
+      x-reqs: [REQ-06]
+      responses:
+        "200":
+          description: Runs, newest first (a bare array, like the audit trail)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/VerificationRun" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [audit]
+      operationId: runVerification
+      summary: Verify the whole chain now (trigger MANUAL)
+      description: |
+        Contract delta Δ5. Reviewer keys only. Same checks as the scheduled run, including the
+        comparison with the last passing head; a failed run raises the same critical alert.
+      x-phase: 5
+      x-reqs: [REQ-06]
+      responses:
+        "201":
+          description: The run that was just recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VerificationRun" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/events/{event_id}/erasure:
+    parameters:
+      - $ref: "#/components/parameters/EventId"
+    post:
+      tags: [reports]
+      operationId: eraseRecord
+      summary: Make the event's personal data unreadable now (REQ-16)
+      description: |
+        Contract delta Δ6 (D-29). Reviewer keys only, once `retain_until` has passed (REQ-05).
+        Personal text (rationales, evidence, reports) becomes unreadable; every ledger hash is
+        unchanged and the chain still verifies (AC-18). One `RECORD_ERASED` ledger entry.
+      x-phase: 5
+      x-reqs: [REQ-16, REQ-05]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, description: "Empty or `{}`." }
+      responses:
+        "200":
+          description: Erased
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erasure" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`RETENTION_NOT_EXPIRED` before `retain_until`, or `ALREADY_ERASED`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /v1/webhooks:
     post:
@@ -460,6 +612,13 @@ components:
       description: Opaque event id. Ids that name no event, malformed ones included, are `404`.
 
   responses:
+    Gone:
+      description: |
+        `RECORD_ERASED` (contract delta Δ7): the event's personal data was erased, so its
+        reports are gone (REQ-16).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     BadRequest:
       description: Malformed JSON, schema violation or invalid parameter (never 422 for these)
       content:
@@ -513,6 +672,15 @@ components:
             - type: string
             - type: array
               items: { type: object }
+        error_code:
+          type: string
+          description: |
+            **Proposed** (contract delta Δ7, D-29). A machine-readable code such as
+            `MALFORMED_BODY`, `MALFORMED_QUERY` or `ALREADY_ERASED`. Present together with
+            `message`, only on the errors the delta names.
+        message:
+          type: string
+          description: Human-readable text of the coded error.
 
     Meta:
       type: object
@@ -525,6 +693,11 @@ components:
           description: Phases whose operations this deployment provides.
         test_routes: { type: boolean, description: "Whether /v1/test/* are available." }
         team: { type: string }
+        build:
+          type: string
+          description: |
+            **Proposed, optional.** The source revision the deployment runs (e.g. a git commit
+            SHA, or `unknown`), so a tester can tell a defect from an outdated deployment.
 
     Me:
       type: object
@@ -577,7 +750,8 @@ components:
       type: string
       description: |
         Breach events: `FLAGGED` → `UNDER_REVIEW` → `DISPOSITIONED` (serious tier) or `CLOSED`
-        (not serious). Gap events (**Proposed**, D-12): `GAP_OPEN` → `REVIEWER_NOTIFIED` →
+        (not serious). `UNDER_REVIEW` is set when a webhook first accepts the breach's
+        `flag_notification` (**Proposed**, D-21). Gap events (**Proposed**, D-12): `GAP_OPEN` → `REVIEWER_NOTIFIED` →
         `GAP_CLOSED`; a gap never takes a breach state (INV-12).
       enum: [FLAGGED, UNDER_REVIEW, DISPOSITIONED, CLOSED, GAP_OPEN, REVIEWER_NOTIFIED, GAP_CLOSED]
 
@@ -680,6 +854,10 @@ components:
             gap_started_at: { type: [string, "null"], format: date-time }
             gap_ended_at: { type: [string, "null"], format: date-time }
             gap_duration_seconds: { type: [integer, "null"], minimum: 0 }
+            personal_data_erased_at:
+              type: [string, "null"]
+              format: date-time
+              description: When the event's personal data was erased (REQ-16, Δ6), else null.
 
     DispositionIn:
       type: object
@@ -713,24 +891,31 @@ components:
         evidence: { type: [string, "null"], maxLength: 4000 }
 
     Report:
+      description: |
+        Contract delta Δ1, `schema_version` `pod-h-report-1`. The full definition is
+        [report.schema.json](report.schema.json) (JSON Schema 2020-12, the other team's file,
+        unchanged); this entry lists only its top level. Served byte for byte as stored at
+        assembly, nothing appended: the body's SHA-256 is `X-Report-Sha256`, and submission
+        status is in `GET /v1/events/{event_id}/reports` (D-30).
       type: object
-      required: [event, harm_fields, determination, detected_at, determination_at, assembled_at, deadline_utc]
+      additionalProperties: false
+      required: [report_id, report_version, report_kind, schema_version, event, harm_fields,
+                 determination, timestamps, risk_indicator, regulation, submission_marking,
+                 article73_template, ledger_anchor]
       properties:
-        event: { $ref: "#/components/schemas/Event" }
-        harm_fields: { $ref: "#/components/schemas/HarmFields" }
-        determination:
-          type: object
-          required: [tier, reviewer_id]
-          properties:
-            tier: { $ref: "#/components/schemas/DispositionTier" }
-            reviewer_id: { $ref: "#/components/schemas/Id" }
-            rationale: { type: [string, "null"] }
-        detected_at: { type: string, format: date-time }
-        determination_at: { type: string, format: date-time }
-        assembled_at: { type: string, format: date-time }
-        deadline_utc: { type: string, format: date-time }
-        report_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
-        submitted_at: { type: [string, "null"], format: date-time }
+        report_id: { type: string, pattern: "^rpt-[0-9a-f]{32}$" }
+        report_version: { type: integer, minimum: 1 }
+        report_kind: { enum: [SERIOUS_INCIDENT, NOT_SERIOUS_CLOSURE] }
+        schema_version: { const: pod-h-report-1 }
+        event: { type: object }
+        harm_fields: { type: object }
+        determination: { type: object }
+        timestamps: { type: object }
+        risk_indicator: { type: object }
+        regulation: { type: object }
+        submission_marking: { enum: [null, NOT FOR SUBMISSION] }
+        article73_template: { type: object }
+        ledger_anchor: { type: object }
 
     AuditEntry:
       type: object
@@ -782,9 +967,39 @@ components:
         head_seq: { type: integer, minimum: 0 }
         head_hash: { type: string, pattern: "^[0-9a-f]{64}$" }
 
+    VerificationRun:
+      type: object
+      required: [verification_id, trigger, finished_at, valid, entries_checked, first_mismatch, head_seq, head_hash, head_check, problem]
+      properties:
+        verification_id: { $ref: "#/components/schemas/Id" }
+        trigger: { type: string, enum: [SCHEDULED, MANUAL] }
+        finished_at: { type: string, format: date-time }
+        valid: { type: boolean }
+        entries_checked: { type: integer, minimum: 0 }
+        first_mismatch: { type: [integer, "null"] }
+        head_seq: { type: integer, minimum: 0 }
+        head_hash: { type: string }
+        head_check:
+          type: [string, "null"]
+          enum: [MATCH, MISMATCH, NO_ANCHOR, null]
+          description: How the chain's end compared with the last verified head (D-27).
+        problem: { type: [string, "null"] }
+
+    Erasure:
+      type: object
+      required: [event_id, erased_at, erased_fields]
+      properties:
+        event_id: { $ref: "#/components/schemas/Id" }
+        erased_at: { type: string, format: date-time }
+        erased_fields: { type: array, items: { type: string } }
+
     NotificationType:
       type: string
-      enum: [flag_notification, reminder]
+      description: |
+        `ledger_alert` (**Proposed**, Phase 5, Model 5 Ex-5) is sent when the service's scheduled
+        ledger check finds tampering; its deliveries are `LedgerAlertDelivery`, not
+        `WebhookDelivery`.
+      enum: [flag_notification, reminder, ledger_alert]
 
     WebhookIn:
       type: object
@@ -797,7 +1012,7 @@ components:
         event_types:
           type: array
           minItems: 1
-          maxItems: 2
+          maxItems: 3
           items: { $ref: "#/components/schemas/NotificationType" }
 
     WebhookOut:
@@ -836,6 +1051,27 @@ components:
           properties:
             elapsed_percent: { type: integer, enum: [50, 80, 100] }
             deadline_utc: { type: string, format: date-time }
+
+    LedgerAlertDelivery:
+      type: object
+      description: |
+        **Proposed** (Phase 5, Model 5 Ex-5). The body of a `ledger_alert` delivery: the
+        service's scheduled ledger check failed. Sent once per incident (the first failing check
+        after a passing one).
+      required: [notification_id, notification_type, created_at, alert]
+      properties:
+        notification_id: { $ref: "#/components/schemas/Id", description: Deduplication key. }
+        notification_type: { const: ledger_alert }
+        created_at: { type: string, format: date-time }
+        deliver_by: { type: string, format: date-time }
+        alert:
+          type: object
+          required: [severity, checked_at, problem]
+          properties:
+            severity: { const: critical }
+            checked_at: { type: string, format: date-time }
+            problem: { type: string, description: What the check found, in words. }
+            first_mismatch: { type: [integer, "null"], description: First entry that doesn't verify. }
 
     ClockAdvanceIn:
       type: object

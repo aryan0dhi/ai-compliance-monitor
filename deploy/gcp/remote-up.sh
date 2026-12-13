@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs ON the VM (deploy.sh copies it there): unpack the release and (re)start the stack.
-# Keeps deploy/gcp/.env (database password, site address) across releases.
+# Keeps deploy/gcp/.env (database password, site address, record-key master key) across releases.
 set -euo pipefail
 : "${SITE_ADDRESS:?}"
 
@@ -30,10 +30,17 @@ POSTGRES_PASSWORD=$(openssl rand -hex 24)
 SITE_ADDRESS=${SITE_ADDRESS}
 EOF
 fi
+# REQ-16: the master key that wraps each event's record key. Created once, before the API first
+# runs migration 0012 (which seals existing personal data with it), and kept across releases
+# like the database password. Losing it makes all sealed personal data unreadable.
+if ! sudo grep -q '^RECORD_KEY_MASTER_KEY=' "$ENV_FILE"; then
+    echo "RECORD_KEY_MASTER_KEY=$(openssl rand -base64 32)" | sudo tee -a "$ENV_FILE" >/dev/null
+fi
 sudo chmod 600 "$ENV_FILE"
 
 cd "$APP/deploy/gcp"
-sudo docker compose up -d --build --remove-orphans
+# GIT_SHA (from deploy.sh) is baked into the images and shown on GET /v1/meta (#45).
+sudo env GIT_SHA="${GIT_SHA:-unknown}" docker compose up -d --build --remove-orphans
 
 for attempt in $(seq 1 60); do
     if sudo docker compose exec -T api python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')" 2>/dev/null; then
@@ -43,3 +50,8 @@ for attempt in $(seq 1 60); do
     sleep 5
 done
 sudo docker compose ps --format "table {{.Service}}\t{{.Status}}"
+
+# Daily database backup and external-anchor copy at 03:17 UTC (deploy/gcp/backup.sh, Phase 6).
+sudo install -m 755 "$APP/deploy/gcp/backup.sh" /usr/local/bin/compliance-backup
+echo "17 3 * * * root /usr/local/bin/compliance-backup >> /var/log/compliance-backup.log 2>&1" \
+    | sudo tee /etc/cron.d/compliance-backup >/dev/null

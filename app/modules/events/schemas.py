@@ -1,13 +1,11 @@
 """GET /v1/events and GET /v1/events/{event_id} response bodies (Phase 2, Section 5.2 Event)."""
 
-from typing import Any
-
 from pydantic import BaseModel
 
 from app.core.types import IdOut, JsonDecimal, UtcDatetime
 from app.modules.events.models import Event, EventState, EventType
 from app.modules.events.service import EventPage, EventRecord
-from app.modules.review.models import HarmField, HarmFieldStatus
+from app.modules.review.models import Disposition, DispositionTier, HarmField, HarmFieldStatus
 
 
 class EventSummary(BaseModel):
@@ -53,16 +51,48 @@ class HarmFieldOut(BaseModel):
 
     status: HarmFieldStatus
     prefill_evidence: str | None
+    # The reviewer's evidence when confirming (contract delta A5); null once erased (REQ-16).
+    evidence: str | None = None
     confirmed_by: IdOut | None
     confirmed_at: UtcDatetime | None
 
     @classmethod
-    def from_field(cls, f: HarmField) -> "HarmFieldOut":
+    def from_field(cls, f: HarmField, evidence: str | None = None) -> "HarmFieldOut":
+        """`evidence` is the plaintext; the stored one is sealed (REQ-16)."""
         return cls(
             status=HarmFieldStatus(f.status),
             prefill_evidence=f.prefill_evidence,
+            evidence=evidence,
             confirmed_by=f.confirmed_by,
             confirmed_at=f.confirmed_at,
+        )
+
+
+class RevisionOut(BaseModel):
+    """One disposition in revision_history (pod interface Revision, B-09).
+
+    Every disposition is listed, oldest first; the first has previous_tier null and the last is
+    the event's current tier. deadline_utc is the Article 73 deadline in force after that
+    disposition (B-10), null for NOT_SERIOUS.
+    """
+
+    tier: DispositionTier
+    previous_tier: DispositionTier | None
+    reviewer_id: IdOut
+    recorded_at: UtcDatetime
+    rationale: str | None
+    deadline_utc: UtcDatetime | None = None
+
+    @classmethod
+    def from_disposition(cls, d: Disposition, rationale: str | None) -> "RevisionOut":
+        """`rationale` is the plaintext; the stored one is sealed (REQ-16)."""
+        return cls(
+            tier=DispositionTier(d.tier),
+            previous_tier=DispositionTier(d.previous_tier) if d.previous_tier else None,
+            reviewer_id=d.reviewer_id,
+            recorded_at=d.recorded_at,
+            rationale=rationale,
+            deadline_utc=d.deadline_utc,
         )
 
 
@@ -70,8 +100,9 @@ class EventDetail(BaseModel):
     """Complete Event object.
 
     harm_fields (REQ-07) holds all four Art. 3(49) fields for breach events, and is null for
-    monitoring gaps (INV-12). deadline_utc and revision_history come with disposition (REQ-09,
-    REQ-10) and are null / empty until then.
+    monitoring gaps (INV-12). revision_history lists every disposition (REQ-09, B-09) and is empty
+    until the first. deadline_utc is the latest disposition's Article 73 deadline (REQ-10, B-10):
+    null before a serious tier and for NOT_SERIOUS. detected_at never changes (REQ-15, B-15).
     """
 
     event_id: IdOut
@@ -81,7 +112,7 @@ class EventDetail(BaseModel):
     detected_at: UtcDatetime
     deadline_utc: UtcDatetime | None = None
     harm_fields: dict[str, HarmFieldOut] | None = None
-    revision_history: list[dict[str, Any]] = []
+    revision_history: list[RevisionOut] = []
     # REQ-03 breach record (null for monitoring_gap events).
     metric_name: str | None
     metric_timestamp: UtcDatetime | None
@@ -96,12 +127,25 @@ class EventDetail(BaseModel):
     gap_started_at: UtcDatetime | None = None
     gap_ended_at: UtcDatetime | None = None
     gap_duration_seconds: int | None = None
+    # REQ-16 (D-28, Proposed): when the event's personal data was erased at the end of its
+    # retention period. From then on every rationale reads as null. Null while it is readable.
+    personal_data_erased_at: UtcDatetime | None = None
 
     @classmethod
     def from_record(cls, record: EventRecord) -> "EventDetail":
         detail = cls.from_event(record.event)
         if record.harm_fields:
-            detail.harm_fields = {f.name: HarmFieldOut.from_field(f) for f in record.harm_fields}
+            detail.harm_fields = {
+                f.name: HarmFieldOut.from_field(f, record.evidence.get(f.name))
+                for f in record.harm_fields
+            }
+        detail.revision_history = [
+            RevisionOut.from_disposition(d, record.rationales.get(d.seq))
+            for d in record.dispositions
+        ]
+        if record.dispositions:
+            detail.deadline_utc = record.dispositions[-1].deadline_utc
+        detail.personal_data_erased_at = record.personal_data_erased_at
         return detail
 
     @classmethod

@@ -22,6 +22,8 @@ class NotificationType(StrEnum):
 
     FLAG_NOTIFICATION = "flag_notification"
     REMINDER = "reminder"
+    # The scheduled ledger check found tampering (Ex-5, #71). About the ledger, not an event.
+    LEDGER_ALERT = "ledger_alert"
 
 
 class DeliveryStatus(StrEnum):
@@ -66,10 +68,32 @@ class Notification(Base):
             postgresql_where=text("dispatched_at IS NULL"),
         ),
         Index("ix_notification_deliver_by", "deliver_by"),
+        # REQ-11 / B-11: a reminder carries its checkpoint and the deadline it counts towards;
+        # nothing else does.
+        CheckConstraint(
+            f"(notification_type = '{NotificationType.REMINDER}') = (reminder_percent IS NOT NULL)"
+            " AND (reminder_percent IS NULL) = (reminder_deadline_utc IS NULL)",
+            name="reminder_fields_match_type",
+        ),
+        CheckConstraint("reminder_percent IN (50, 80, 100)", name="reminder_percent_known"),
+        # Every notification is about an event except a ledger alert, which is about the ledger.
+        CheckConstraint(
+            f"(event_id IS NULL) = (notification_type = '{NotificationType.LEDGER_ALERT}')",
+            name="event_id_matches_type",
+        ),
+        # Each checkpoint is sent once per event, even after a revision moves the deadline.
+        Index(
+            "uq_notification_reminder_once",
+            "event_id",
+            "reminder_percent",
+            unique=True,
+            postgresql_where=text("reminder_percent IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    event_id: Mapped[UUID] = mapped_column(ForeignKey("event.id", ondelete="RESTRICT"))
+    # Null only for ledger alerts.
+    event_id: Mapped[UUID | None] = mapped_column(ForeignKey("event.id", ondelete="RESTRICT"))
     notification_type: Mapped[str]
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
     # core.clock time of enqueueing: the detection time for flag notifications.
@@ -79,6 +103,10 @@ class Notification(Base):
     # When delivery rows were created. NULL while no webhook is subscribed, so a webhook
     # registered later still receives it.
     dispatched_at: Mapped[datetime | None]
+    # Reminders only (B-11): the share of the window from A to the deadline that had elapsed,
+    # and the deadline in force when the reminder was queued.
+    reminder_percent: Mapped[int | None]
+    reminder_deadline_utc: Mapped[datetime | None]
 
 
 class NotificationDelivery(Base):

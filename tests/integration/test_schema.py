@@ -31,6 +31,54 @@ def test_upgrade_downgrade_upgrade_round_trip(postgres_server_url):
         assert version == ScriptDirectory.from_config(alembic_config(None)).get_current_head()
 
 
+def test_0007_backfills_deadlines_by_replaying_dispositions(postgres_server_url):
+    """Rows written under 0006 get the B-10 deadline in force after each of them."""
+    with throwaway_database(postgres_server_url) as engine:
+        migrate(engine, "0006")
+        event, user = uuid.uuid4(), uuid.uuid4()
+        a = T0
+        with engine.begin() as c:
+            c.execute(
+                text("INSERT INTO monitored_system (id, name) VALUES (:id, 's')"), {"id": SYS}
+            )
+            c.execute(
+                text(
+                    "INSERT INTO event (id, type, state, system_id, detected_at, retain_until,"
+                    " gap_started_at) VALUES (:id, 'monitoring_gap', 'GAP_OPEN', :s, :t, :r, :t)"
+                ),
+                {"id": event, "s": SYS, "t": T0, "r": retain_until_for(T0)},
+            )
+            c.execute(
+                text("INSERT INTO app_user (id, name, role) VALUES (:id, 'r', 'reviewer')"),
+                {"id": user},
+            )
+            rows = [  # (tier, previous, rationale, at)
+                ("NOT_SERIOUS", None, "first look", a - timedelta(days=1)),
+                ("OTHER_SERIOUS", "NOT_SERIOUS", None, a),  # A
+                ("DEATH", "OTHER_SERIOUS", None, a + timedelta(days=3)),  # stricter: A + 10
+                ("OTHER_SERIOUS", "DEATH", None, a + timedelta(days=4)),  # looser: A + 15
+                ("OTHER_SERIOUS", "OTHER_SERIOUS", None, a + timedelta(days=5)),  # same: kept
+            ]
+            for seq, (tier, prev, why, at) in enumerate(rows, start=1):
+                c.execute(
+                    text(
+                        "INSERT INTO disposition (event_id, seq, tier, previous_tier, reviewer_id,"
+                        " rationale, recorded_at) VALUES (:e, :n, :t, :p, :u, :w, :at)"
+                    ),
+                    {"e": event, "n": seq, "t": tier, "p": prev, "u": user, "w": why, "at": at},
+                )
+        migrate(engine, "0007")
+        with engine.connect() as c:
+            got = c.execute(text("SELECT deadline_utc FROM disposition ORDER BY seq")).scalars()
+            assert list(got) == [
+                None,
+                a + timedelta(days=15),
+                a + timedelta(days=10),
+                a + timedelta(days=15),
+                a + timedelta(days=15),
+            ]
+
+
 def test_models_and_migrations_have_no_drift(pg_engine):
     """The online equivalent of tests/test_migrations.py: autogenerate finds nothing to do."""
     with pg_engine.connect() as conn:
@@ -356,6 +404,151 @@ class TestHarmFieldConstraints:
         assert violates(conn, "DELETE FROM event WHERE id = :e", {"e": event_id})
 
 
+class TestDispositionConstraints:
+    """Migration 0006 (B-08, B-09): insert-only tier history, numbered per event."""
+
+    @pytest.fixture
+    def event_id(self, conn):
+        event_id = uuid.uuid4()
+        assert insert_event(conn, id=event_id)
+        return event_id
+
+    @pytest.fixture
+    def reviewer(self, conn):
+        return insert_user(conn, role="reviewer")
+
+    def dispose(self, conn, event, reviewer, **values) -> bool:
+        row = {
+            "event_id": event,
+            "seq": 1,
+            "tier": "OTHER_SERIOUS",
+            "previous_tier": None,
+            "reviewer_id": reviewer,
+            "rationale": None,
+            "recorded_at": T0,
+            "deadline_utc": T0 + timedelta(days=15),
+            **values,
+        }
+        cols = ", ".join(row)
+        params = ", ".join(f":{k}" for k in row)
+        return not violates(conn, f"INSERT INTO disposition ({cols}) VALUES ({params})", row)
+
+    def test_first_and_revision_accepted(self, conn, event_id, reviewer):
+        assert self.dispose(conn, event_id, reviewer)
+        assert self.dispose(
+            conn, event_id, reviewer, seq=2, tier="DEATH", previous_tier="OTHER_SERIOUS"
+        )
+
+    def test_one_row_per_event_and_seq(self, conn, event_id, reviewer):
+        assert self.dispose(conn, event_id, reviewer)
+        assert not self.dispose(conn, event_id, reviewer, tier="DEATH")
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            {"tier": "CRIT_INFRA"},
+            {"seq": 0},
+            {"previous_tier": "DEATH"},  # the first replaces nothing
+            {"seq": 2},  # a revision must name what it replaced
+            {"seq": 2, "previous_tier": "SEVERE"},
+            {"tier": "NOT_SERIOUS"},
+            {"tier": "NOT_SERIOUS", "rationale": "  "},
+            {"reviewer_id": uuid.uuid4()},  # no such user
+            {"event_id": uuid.uuid4()},  # no such event
+            {"recorded_at": None},
+            {"deadline_utc": None},  # a serious tier always has a deadline (B-10)
+            {"tier": "NOT_SERIOUS", "rationale": "no harm"},  # ... and NOT_SERIOUS never does
+        ],
+    )
+    def test_invalid_rows_rejected(self, conn, event_id, reviewer, values):
+        assert not self.dispose(conn, event_id, reviewer, **values)
+
+    def test_not_serious_with_rationale_accepted(self, conn, event_id, reviewer):
+        assert self.dispose(
+            conn, event_id, reviewer, tier="NOT_SERIOUS", rationale="no harm", deadline_utc=None
+        )
+
+    def test_dispositioned_event_cannot_be_deleted(self, conn, event_id, reviewer):
+        assert self.dispose(conn, event_id, reviewer)
+        assert violates(conn, "DELETE FROM event WHERE id = :e", {"e": event_id})
+
+
+class TestReportConstraints:
+    """Migration 0009 (B-12, D-25): one stored report per disposition, submitted at most once."""
+
+    SHA = "a" * 64
+
+    @pytest.fixture
+    def reviewer(self, conn):
+        return insert_user(conn, role="reviewer")
+
+    @pytest.fixture
+    def event_id(self, conn, reviewer):
+        event_id = uuid.uuid4()
+        assert insert_event(conn, id=event_id)
+        conn.execute(
+            text(
+                "INSERT INTO disposition (event_id, seq, tier, previous_tier, reviewer_id,"
+                " rationale, recorded_at, deadline_utc) VALUES (:e, 1, 'DEATH', NULL, :r, NULL,"
+                " :t, :d)"
+            ),
+            {"e": event_id, "r": reviewer, "t": T0, "d": T0 + timedelta(days=10)},
+        )
+        return event_id
+
+    def report(self, conn, event, reviewer, **values) -> bool:
+        row = {
+            "id": uuid.uuid4(),  # report_id, contract delta Δ4 (migration 0017)
+            "event_id": event,
+            "disposition_seq": 1,
+            "document": "{}",
+            "report_sha256": self.SHA,
+            "assembled_at": T0,
+            "assembled_by": reviewer,
+            "submitted_at": None,
+            "submitted_by": None,
+            "submission_note": None,
+            **values,
+        }
+        cols = ", ".join(row)
+        params = ", ".join(f":{k}" for k in row)
+        return not violates(conn, f"INSERT INTO report ({cols}) VALUES ({params})", row)
+
+    def test_assembled_and_submitted_reports_accepted(self, conn, event_id, reviewer):
+        assert self.report(conn, event_id, reviewer)
+        conn.execute(
+            text(
+                "UPDATE report SET submitted_at = :t, submitted_by = :r, submission_note = 'sent'"
+                " WHERE event_id = :e"
+            ),
+            {"t": T0, "r": reviewer, "e": event_id},
+        )
+
+    def test_one_report_per_disposition(self, conn, event_id, reviewer):
+        assert self.report(conn, event_id, reviewer)
+        assert not self.report(conn, event_id, reviewer, report_sha256="b" * 64)
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            {"disposition_seq": 2},  # no such disposition
+            {"report_sha256": "A" * 64},
+            {"report_sha256": "a" * 63},
+            {"document": None},
+            {"assembled_at": None},
+            {"assembled_by": uuid.uuid4()},  # no such user
+            {"submitted_at": T0},  # without the reviewer who submitted
+            {"submission_note": "sent"},  # a note only comes with a submission
+        ],
+    )
+    def test_invalid_rows_rejected(self, conn, event_id, reviewer, values):
+        assert not self.report(conn, event_id, reviewer, **values)
+
+    def test_reported_disposition_cannot_be_deleted(self, conn, event_id, reviewer):
+        assert self.report(conn, event_id, reviewer)
+        assert violates(conn, "DELETE FROM disposition WHERE event_id = :e", {"e": event_id})
+
+
 def test_timestamps_round_trip_as_utc(conn):
     value = conn.execute(
         text("SELECT sampled_at FROM metric_sample WHERE system_id = :s"), {"s": SYS}
@@ -474,6 +667,12 @@ class TestLedgerConstraints:
     def test_checks(self, conn, seq, prev, entry_type):
         assert not insert_ledger(conn, seq, prev, entry_type=entry_type)
 
+    @pytest.mark.parametrize(
+        "entry_type", ["DISPOSITION", "REPORT_ASSEMBLED", "REPORT_SUBMITTED", "REFUSED"]
+    )
+    def test_review_entries_accepted(self, conn, entry_type):
+        assert insert_ledger(conn, 1, "0" * 64, entry_type=entry_type)
+
     def test_audited_event_cannot_be_deleted(self, conn):
         event_id = uuid.uuid4()
         assert insert_event(conn, id=event_id)
@@ -495,12 +694,15 @@ class TestNotificationConstraints:
             "t": "flag_notification",
             "c": T0,
             "d": T0 + timedelta(minutes=15),
+            "p": None,
+            "rd": None,
         }
         values.update(overrides)
         ok = not violates(
             conn,
             "INSERT INTO notification (id, event_id, notification_type, payload, created_at,"
-            " deliver_by) VALUES (:id, :e, :t, '{}', :c, :d)",
+            " deliver_by, reminder_percent, reminder_deadline_utc)"
+            " VALUES (:id, :e, :t, '{}', :c, :d, :p, :rd)",
             values,
         )
         return values["id"] if ok else None
@@ -510,6 +712,21 @@ class TestNotificationConstraints:
         assert self.insert_notification(conn, event_id, t="sms") is None
         assert self.insert_notification(conn, event_id, d=T0 - timedelta(seconds=1)) is None
         assert self.insert_notification(conn, uuid.uuid4()) is None  # unknown event
+
+    def test_reminder_checks(self, conn, event_id):
+        """Migration 0008 (B-11): a reminder names its checkpoint and deadline; each checkpoint
+        once per event."""
+        deadline = T0 + timedelta(days=10)
+        reminder = {"t": "reminder", "rd": deadline}
+        assert self.insert_notification(conn, event_id, p=50, **reminder)
+        assert self.insert_notification(conn, event_id, p=50, **reminder) is None  # once
+        assert self.insert_notification(conn, event_id, p=80, **reminder)
+        assert self.insert_notification(conn, event_id, p=60, **reminder) is None
+        assert self.insert_notification(conn, event_id, t="reminder") is None  # no checkpoint
+        assert self.insert_notification(conn, event_id, p=100, t="reminder") is None  # no deadline
+        assert self.insert_notification(conn, event_id, p=100, rd=deadline) is None  # a flag
+        # Flag notifications aren't limited: the index only covers reminders.
+        assert self.insert_notification(conn, event_id) and self.insert_notification(conn, event_id)
 
     @pytest.mark.parametrize(
         ("types", "ok"),

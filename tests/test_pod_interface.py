@@ -4,7 +4,7 @@
 - Every Phase 3 operation it defines exists here.
 - Schemathesis generates requests from the POD document (not our own OpenAPI) and validates our
   responses against it, so any drift between this implementation and the agreed interface fails.
-  Phase 4/5 operations aren't implemented yet; /v1/test/reset needs PostgreSQL (covered by
+  Phase 5 operations aren't implemented yet; /v1/test/reset needs PostgreSQL (covered by
   tests/integration and the live contract suite).
 """
 
@@ -21,7 +21,7 @@ from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, reject, settings
 
-from app.api.meta import INTERFACE_VERSION
+from app.api.meta import IMPLEMENTED_PHASES, INTERFACE_VERSION
 from app.core.clock import get_clock
 from app.core.config import AppEnv, Settings
 from app.db.uow import get_uow
@@ -91,28 +91,45 @@ def test_event_enums_match_the_pod_interface():
     assert "CRITICAL_INFRASTRUCTURE_OR_WIDESPREAD" in schemas["DispositionTier"]["enum"]
 
 
-def test_every_phase3_operation_is_implemented():
+@pytest.mark.parametrize("phase", IMPLEMENTED_PHASES)
+def test_every_operation_of_a_listed_phase_is_implemented(phase):
+    """/v1/meta may only list a phase whose pod-interface operations all exist."""
     app = create_app(Settings(enable_test_routes=True, app_env=AppEnv.TEST))
     ours = {(m.upper(), p) for p, item in app.openapi()["paths"].items() for m in item}
-    missing = [(m, p) for m, p, op in OPERATIONS if op["x-phase"] == 3 and (m, p) not in ours]
+    missing = [(m, p) for m, p, op in OPERATIONS if op["x-phase"] == phase and (m, p) not in ours]
     assert missing == []
 
 
-def test_meta_and_me():
+def test_meta_and_me(monkeypatch):
+    monkeypatch.delenv("GIT_SHA", raising=False)  # set inside the docker images
     app = create_app(Settings(enable_test_routes=True, app_env=AppEnv.TEST))
     viewer = user_principal(Role.VIEWER)
     app.dependency_overrides[get_principal] = lambda: viewer
     client = TestClient(app)
     assert client.get("/v1/meta").json() == {
         "interface_version": INTERFACE_VERSION,
-        "phases": [3],
+        "phases": [3, 4, 5],
         "test_routes": True,
+        "build": "unknown",
     }
     assert client.get("/v1/me").json() == {
         "actor_id": str(viewer.actor_id),
         "role": "viewer",
         "system_id": None,
     }
+
+
+def test_meta_reports_the_build_sha(monkeypatch):
+    """#45: the GIT_SHA the image was built with (Dockerfile ENV) is shown as build."""
+    monkeypatch.setenv("GIT_SHA", "0123456789abcdef0123456789abcdef01234567")
+    app = create_app(Settings(app_env=AppEnv.TEST))
+    meta = TestClient(app).get("/v1/meta").json()
+    assert meta["build"] == "0123456789abcdef0123456789abcdef01234567"
+
+
+def test_build_is_optional_in_the_pod_meta_schema():
+    meta = SPEC["components"]["schemas"]["Meta"]
+    assert "build" in meta["properties"] and "build" not in meta["required"]
 
 
 def test_meta_needs_no_key_and_reports_production():
@@ -144,6 +161,8 @@ def _app():
             return system_principal(SYSTEM_ID)
         if path == "/v1/webhooks" or path.startswith("/v1/test/"):
             return user_principal(Role.ADMIN)
+        if path.endswith("/disposition") or "/report" in path:
+            return user_principal(Role.REVIEWER)
         return user_principal(Role.VIEWER)
 
     clock = FakeSimulatedClock()
@@ -163,7 +182,9 @@ def _app():
 
 _loaded = schemathesis.openapi.from_dict(SPEC)
 _loaded.app = _app()
-pod_schema = _loaded.exclude(path_regex="/disposition$|/report|^/v1/test/reset$")
+# markReportSubmitted is Proposed and the pod document lists no 400 for it, though a note over
+# 2000 characters is one (B-22 still applies); tests/test_fuzz.py covers it against our schema.
+pod_schema = _loaded.exclude(path_regex="/report/submission$|^/v1/test/reset$")
 
 
 @pod_schema.auth()
@@ -190,6 +211,14 @@ def test_conforms_to_pod_interface(case):
             datetime.fromisoformat(case.body["timestamp"]).astimezone(UTC)
         except (ValueError, OverflowError):
             reject()
+    # D-22: a whitespace-only NOT_SERIOUS rationale is "empty" (400), though minLength allows it.
+    if (
+        isinstance(case.body, dict)
+        and case.body.get("tier") == "NOT_SERIOUS"
+        and isinstance(case.body.get("rationale"), str)
+        and not case.body["rationale"].strip()
+    ):
+        reject()
     case.call_and_validate()
 
 

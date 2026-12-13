@@ -14,7 +14,14 @@ from pathlib import Path
 import pytest
 
 from tests.contract.cadence import cadence_violations
-from tests.contract.scenarios import ScenarioRun, assert_error_body, parse, sample_time
+from tests.contract.scenarios import (
+    ScenarioRun,
+    assert_error_body,
+    evaluated_tags,
+    parse,
+    sample_time,
+    state_matches,
+)
 
 covers = pytest.mark.covers
 VERIFIER = Path(__file__).resolve().parents[2] / "scripts" / "verify_ledger_export.py"
@@ -88,6 +95,18 @@ def test_requests_without_a_valid_key_are_401(api, method, path, header):
     assert resp.status_code == 401, resp.text
 
 
+@covers(reqs=["REQ-13"], endpoints=["POST /v1/metrics", "POST /v1/webhooks"])
+@pytest.mark.parametrize("header", [None, "Bearer not-a-real-key"])
+@pytest.mark.parametrize("path", ["/v1/metrics", "/v1/webhooks"])
+def test_b22_malformed_json_without_a_valid_key_is_401(api, path, header):
+    """B-22: authentication answers first, so a malformed body without a valid key is 401."""
+    headers = {"Content-Type": "application/json"}
+    if header:
+        headers["Authorization"] = header
+    resp = api.call("POST", path, as_=None, headers=headers, content=b"{not json")
+    assert resp.status_code == 401, resp.text
+
+
 @covers(reqs=["REQ-13"], endpoints=["POST /v1/metrics", "GET /v1/events"], model1=["DENIED"])
 def test_roles_are_enforced(api):
     assert send(api, 0.1, as_="viewer")[0].status_code == 403  # humans don't submit metrics
@@ -96,10 +115,44 @@ def test_roles_are_enforced(api):
     assert api.call("GET", "/v1/events", as_="system").status_code == 403
 
 
+@covers(reqs=["REQ-13"], endpoints=["GET /v1/me", "GET /v1/meta", "GET /v1/test/clock"])
+def test_discovery_identity_and_clock(api, test_routes):
+    """GET /v1/meta needs no key; GET /v1/me names each key's role; GET /v1/test/clock reads
+    the simulated time (pod interface Meta, Me, Clock)."""
+    meta = api.call("GET", "/v1/meta", as_=None)
+    assert meta.status_code == 200, meta.text
+    body = meta.json()
+    assert isinstance(body["interface_version"], str) and body["interface_version"]
+    assert body["phases"] and set(body["phases"]) <= {3, 4, 5}
+    assert body["test_routes"] is test_routes
+    roles = {"system": "system", "viewer": "viewer", "admin": "admin", "reviewer": "reviewer"}
+    for key, role in roles.items():
+        if key not in api.target.keys:
+            continue
+        me = api.call("GET", "/v1/me", as_=key)
+        assert me.status_code == 200, me.text
+        assert me.json()["role"] == role and me.json()["actor_id"], me.json()
+    assert api.call("GET", "/v1/me", as_=None).status_code == 401
+    if test_routes:
+        clock = api.call("GET", "/v1/test/clock", as_="admin")
+        assert clock.status_code == 200, clock.text
+        assert parse(clock.json()["simulated_time"]).tzinfo is not None
+
+
 @covers(reqs=["REQ-13"], endpoints=["POST /v1/webhooks"], model1=["DENIED"], decision="D-13")
 def test_only_admins_register_webhooks(api):
+    """Monitored-system keys may never register webhooks (REQ-13: they only submit metrics).
+
+    Viewers are an open input of the Phase 5 contract delta (D-29): our service keeps them
+    admin-only (D-13), the delta lets them register. Either answer conforms, so the viewer call
+    only has to be authenticated and handled: 403, or 201/422 if the role check passed and the
+    verification ping decided. A 401 or a 5xx is still a failure.
+    """
     body = {"url": "https://example.com/hook", "event_types": ["flag_notification"]}
-    assert api.call("POST", "/v1/webhooks", as_="viewer", json=body).status_code == 403
+    if "system" in api.target.keys:
+        assert api.call("POST", "/v1/webhooks", as_="system", json=body).status_code == 403
+    viewer = api.call("POST", "/v1/webhooks", as_="viewer", json=body)
+    assert viewer.status_code in (201, 403, 422), viewer.text
 
 
 SENTINEL = "contract-sentinel-7f3a"
@@ -182,7 +235,7 @@ def test_ac03_drift_breach_records_every_required_field(api, breach):
     assert event.status_code == 200, event.text
     e = event.json()
     assert e["event_id"] == event_id and e["system_id"] == body["system_id"]
-    assert (e["type"], e["state"]) == ("threshold_breach", "FLAGGED")
+    assert e["type"] == "threshold_breach" and state_matches("FLAGGED", e["state"])
     assert e["metric_name"] == body["metric_name"]
     assert parse(e["metric_timestamp"]) == parse(body["timestamp"])
     assert e["observed_value"] == pytest.approx(body["value"])
@@ -294,7 +347,9 @@ def test_ac06_ledger_verifies_and_an_edited_export_is_caught_offline(api, breach
 
 
 @covers(reqs=["REQ-04"], acs=["AC-04"], endpoints=["POST /v1/webhooks"])
-def test_ac04_breach_notification_reaches_the_webhook_within_15_minutes(api, receiver, breach):
+def test_ac04_breach_notification_reaches_the_webhook_within_15_minutes(
+    api, receiver, breach, meta_phases
+):
     if receiver.url is None:
         pytest.skip("CONTRACT_WEBHOOKS=off")
     event_id, _, flagged_at = breach
@@ -308,6 +363,18 @@ def test_ac04_breach_notification_reaches_the_webhook_within_15_minutes(api, rec
     body = api.wait_for(delivered, f"a webhook notification for {event_id}")
     assert time.monotonic() - flagged_at <= 15 * 60
     assert body.get("notification_type", "flag_notification") == "flag_notification"
+    if 4 in meta_phases:  # D-21: the accepted notification puts the breach under review
+
+        def listed_state() -> str:  # the listing, so polling adds no VIEW entries (D-08)
+            page = api.call(
+                "GET",
+                "/v1/events",
+                as_="viewer",
+                params={"system_id": api.target.system_id, "limit": 200},
+            )
+            return next(e["state"] for e in items(page.json()) if e["event_id"] == event_id)
+
+        api.wait_for(lambda: listed_state() == "UNDER_REVIEW", "state UNDER_REVIEW")
 
 
 # --- REQ-02: monitoring gaps (needs the test clock) ----------------------------------------------
@@ -435,8 +502,14 @@ def test_ac02_gap_notification_reaches_the_reviewer(api, receiver, test_routes):
 
 
 def run_scenario(name, api, fixtures, receiver, test_routes, meta_phases, record_property):
-    """Runs the steps the target's phases cover; the rest are recorded as deferred, not skipped."""
-    deferred = ScenarioRun(api, fixtures, name, receiver, test_routes).run(meta_phases)
+    """Runs the steps the target's phases cover; the rest are recorded as deferred, not skipped.
+    `covers` is what the executed steps evaluated (the tester's coverage, D-31). It is recorded
+    even when a step fails, for the steps that completed before it."""
+    run = ScenarioRun(api, fixtures, name, receiver, test_routes)
+    try:
+        deferred = run.run(meta_phases)
+    finally:
+        record_property("covers", evaluated_tags(name, run.executed, run.deferred))
     record_property("deferred_steps", deferred)
 
 

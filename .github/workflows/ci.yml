@@ -347,7 +347,22 @@ jobs:
 
       - name: Start stack
         if: steps.detect.outputs.run == 'true'
+        env:
+          GIT_SHA: ${{ github.sha }}
         run: docker compose up --build --detach --wait --wait-timeout 300
+
+      # #45: the image reports the commit it was built from.
+      - name: Check the build SHA on /v1/meta
+        if: steps.detect.outputs.run == 'true'
+        env:
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          build=$(curl -fsS http://localhost:8000/v1/meta | python3 -c 'import json,sys; print(json.load(sys.stdin)["build"])')
+          if [ "$build" != "$GIT_SHA" ]; then
+            echo "::error::/v1/meta build is $build, expected $GIT_SHA"
+            exit 1
+          fi
 
       # Keys exist only in this run's throwaway database; they're masked in the log anyway.
       - name: Issue API keys
@@ -369,6 +384,7 @@ jobs:
           issue CONTRACT_VIEWER_KEY --name ci-viewer --role viewer
           issue CONTRACT_ADMIN_KEY --name ci-admin --role admin
           issue CONTRACT_RESUME_RANKER_KEY --name ci-resume-ranker --role system --system-id "$RESUME_RANKER_ID"
+          issue CONTRACT_REVIEWER_KEY --name ci-reviewer --role reviewer
 
       # Runs inside the api container so the worker container can reach the suite's webhook
       # receiver at api:8099 (the worker delivers webhooks, not the api).
@@ -379,7 +395,7 @@ jobs:
           . "$RUNNER_TEMP/contract.env"
           docker compose exec -T \
             -e CONTRACT_SYSTEM_KEY -e CONTRACT_VIEWER_KEY -e CONTRACT_ADMIN_KEY \
-            -e CONTRACT_RESUME_RANKER_KEY \
+            -e CONTRACT_RESUME_RANKER_KEY -e CONTRACT_REVIEWER_KEY \
             -e CONTRACT_BASE_URL=http://localhost:8000 \
             -e CONTRACT_SYSTEM_ID="$SYSTEM_ID" \
             -e CONTRACT_RECEIVER_BIND=0.0.0.0:8099 \
@@ -406,11 +422,12 @@ jobs:
         run: |
           set -eu
           . "$RUNNER_TEMP/contract.env"
-          export CONTRACT_SYSTEM_KEY CONTRACT_VIEWER_KEY CONTRACT_ADMIN_KEY CONTRACT_RESUME_RANKER_KEY
+          export CONTRACT_SYSTEM_KEY CONTRACT_VIEWER_KEY CONTRACT_ADMIN_KEY CONTRACT_RESUME_RANKER_KEY \
+            CONTRACT_REVIEWER_KEY
           export CONTRACT_SYSTEM_ID="$SYSTEM_ID" CONTRACT_WEBHOOKS=on \
             CONTRACT_RECEIVER_BIND=0.0.0.0:8099 \
             CONTRACT_RECEIVER_URL=http://tester:8099/contract-hook
-          docker compose --profile tester up --build --detach tester
+          GIT_SHA="$GITHUB_SHA" docker compose --profile tester up --build --detach tester
           for _ in $(seq 1 30); do
             if curl -fsS http://localhost:8100/openapi.json > /dev/null; then exit 0; fi
             sleep 2
@@ -512,7 +529,9 @@ jobs:
 
       - name: Build image
         if: steps.detect.outputs.run == 'true'
-        run: docker build -t app:ci .
+        env:
+          GIT_SHA: ${{ github.sha }}
+        run: docker build --build-arg GIT_SHA="$GIT_SHA" -t app:ci .
 
       - name: Scan Dockerfile
         if: steps.detect.outputs.run == 'true'

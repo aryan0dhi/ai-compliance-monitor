@@ -30,7 +30,12 @@ TABLES = [
     "notification",
     "webhook",
     "ledger_entry",
+    "ledger_check",
+    "report_submission",
+    "report",
+    "disposition",
     "harm_field",
+    "record_key",
     "event",
     "threshold_version",
     "metric_sample",
@@ -38,6 +43,7 @@ TABLES = [
     "app_user",
     "monitored_system",
     "simulated_clock",
+    "reset_counter",
     "worker_heartbeat",
 ]
 

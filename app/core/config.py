@@ -20,6 +20,10 @@ class Settings(BaseSettings):
 
     app_env: AppEnv = AppEnv.DEVELOPMENT
     log_level: str = "INFO"
+    # Commit the image was built from (Dockerfile GIT_SHA build arg); shown on GET /v1/meta.
+    git_sha: str = "unknown"
+    # Release label reported by /healthz as `version` (contract delta A1); null when unset.
+    app_version: str | None = None
 
     # /v1/test/* routes (pod contract, Section 5). Must stay off in production.
     enable_test_routes: bool = False
@@ -44,6 +48,11 @@ class Settings(BaseSettings):
     # Background worker: how often it sweeps for gaps and delivers notifications. Must be well
     # under notify_max_delay_s.
     worker_poll_interval_s: float = Field(default=5.0, gt=0)
+    # Scheduled ledger verification (#71): seconds of service clock between checks (daily).
+    ledger_check_interval_s: float = Field(default=86400.0, gt=0)
+    # File outside PostgreSQL holding the last verified chain head (app/modules/ledger/anchor.py).
+    # Unset disables external anchoring; deploy/gcp/compose.yaml sets it on its own volume.
+    ledger_anchor_path: str | None = None
     # /healthz reports the worker as stale when its last heartbeat is older than this.
     worker_stale_after_s: float = Field(default=60.0, gt=0)
 
@@ -57,10 +66,25 @@ class Settings(BaseSettings):
     # hosted tester's receiver on the compose network can be registered. Ignored in production.
     webhook_private_hosts: str = ""
 
+    # REQ-16: base64 of 32 random bytes that wraps every event's record key
+    # (app/modules/records). Sealing personal data fails without it in production; elsewhere a
+    # public development key is used when it is unset. Losing it makes all sealed data unreadable.
+    record_key_master_key: SecretStr | None = None
+
     @model_validator(mode="after")
     def _poll_faster_than_notification_deadline(self) -> "Settings":
         if self.worker_poll_interval_s >= self.notify_max_delay_s:
             raise ValueError("WORKER_POLL_INTERVAL_S must be shorter than NOTIFY_MAX_DELAY_S")
+        return self
+
+    @model_validator(mode="after")
+    def _record_key_master_key_is_well_formed(self) -> "Settings":
+        # Being set at all is checked where it's used (records.service.master_key), so settings
+        # that never seal anything (most tests) don't need one.
+        if self.record_key_master_key is not None:
+            from app.modules.records.crypto import parse_master_key
+
+            parse_master_key(self.record_key_master_key.get_secret_value())
         return self
 
     @property

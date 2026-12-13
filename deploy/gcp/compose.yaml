@@ -29,6 +29,8 @@ services:
         INSTALL_DEV: "false"
         # Test deployment: GET /test/report measures code coverage (D-19).
         INSTALL_COVERAGE: "true"
+        # Commit shown on GET /v1/meta; deploy.sh passes the uploaded HEAD (#45).
+        GIT_SHA: ${GIT_SHA:-unknown}
     image: compliance-monitor:latest
     env_file: .env
     environment:
@@ -38,6 +40,10 @@ services:
       POSTGRES_DB: compliance
       # The tester's webhook receiver (below) is on the compose network.
       WEBHOOK_PRIVATE_HOSTS: tester
+      # Last verified ledger head, outside PostgreSQL (app/modules/ledger/anchor.py, REQ-06).
+      LEDGER_ANCHOR_PATH: /var/lib/compliance/anchor/ledger-head.json
+    volumes:
+      - ledger_anchor:/var/lib/compliance/anchor
     depends_on:
       db:
         condition: service_healthy
@@ -59,6 +65,9 @@ services:
       POSTGRES_USER: compliance
       POSTGRES_DB: compliance
       WEBHOOK_PRIVATE_HOSTS: tester
+      LEDGER_ANCHOR_PATH: /var/lib/compliance/anchor/ledger-head.json
+    volumes:
+      - ledger_anchor:/var/lib/compliance/anchor
     depends_on:
       api:
         condition: service_healthy
@@ -75,6 +84,7 @@ services:
       context: ../..
       args:
         INSTALL_DEV: "true"
+        GIT_SHA: ${GIT_SHA:-unknown}
     image: compliance-monitor-tester:latest
     command: ["uvicorn", "tester.main:app", "--host", "0.0.0.0", "--port", "8100", "--proxy-headers"]
     env_file: .env
@@ -103,5 +113,7 @@ services:
 
 volumes:
   pgdata:
+  # Separate from pgdata on purpose: database-only access can't rewrite the anchor.
+  ledger_anchor:
   caddy_data:
   caddy_config:

@@ -115,6 +115,7 @@ key, and tell them which fixture their system/metrics correspond to.
 export CONTRACT_BASE_URL=https://their-service.example.com
 export CONTRACT_SYSTEM_KEY=... CONTRACT_VIEWER_KEY=... CONTRACT_ADMIN_KEY=...
 export CONTRACT_RESUME_RANKER_KEY=...   # system key for resume-ranker (Model 5 Ex-2)
+export CONTRACT_REVIEWER_KEY=...        # reviewer key, for Phase 4 scenario steps (disposition)
 # Only if their fixtures differ from ours: point at their fixtures file, or override single values
 # (defaults come from docs/pod-interface/fixtures.json):
 export CONTRACT_FIXTURES=their-fixtures.json
@@ -131,6 +132,17 @@ pytest tests/contract -m contract -v
 The Model 5 scenarios (`test_model5_ex*`) run the steps up to the phases in the target's
 `GET /v1/meta`; the later steps are listed as deferred in the report, not skipped.
 
+`tests/contract/test_phase5.py` holds the Phase 5 checks. It runs when the target lists phase 5
+and `CONTRACT_REVIEWER_KEY` is set; otherwise its tests are skipped with the reason. It covers:
+- the report against the shared `report.schema.json` (AC-13), its headers, byte stability and
+  PDF (Δ2), and no report before a disposition (AC-08);
+- roles (AC-14);
+- report versions, reading one by id, and submissions (Δ3, Δ4);
+- the risk indicator four simulated hours after detection (AC-17);
+- manual ledger verification runs (Δ5);
+- retention and erasure (AC-05, AC-18). This test moves the simulated clock six months, so it
+  runs last.
+
 The run writes `contract-report.md` and `contract-report.json`, and the results log below uses
 them. Each test declares the REQs, ACs, endpoints (**component coverage**), and Model 1 states and
 Model 4 invariants (**system-model coverage**) it exercises. The report lists what was covered,
@@ -144,6 +156,16 @@ system-model coverage. **Code coverage of their service is theirs to measure**: 
 their server under coverage (as in section 3) during our run and share the figure.
 
 ## 2a. Tester service: `/test/setup`, `/test/run`, `/test/report`
+
+**Phase 5 coverage in the suite report (D-31).**
+- `component` counts the 17 pod-interface operations up to Phase 5, and `system` counts AC-01 to
+  AC-18.
+- `model` counts our 18 design requirements, with the mapping in
+  [model-coverage.md](testing-interface/model-coverage.md). It is included **only when the
+  target is our own system** (`TESTER_SELF_URLS`) and omitted from cross-team reports.
+- An item counts once if a test that **passed or failed** evaluated it; errors and skips
+  evaluate nothing.
+- A Model 5 scenario counts only the steps the target's `GET /v1/meta` phases let it run.
 
 The course interface's tester side wraps the same contract suite in an HTTP service that
 graders can call. It's a separate app (`tester/`, `uvicorn tester.main:app`), served at
@@ -189,7 +211,7 @@ returns `500` with `tester`, and the results so far are stored: the interrupted 
 error body is `{message, source}`.
 
 **Keys for the target.** The tester's own `CONTRACT_SYSTEM_KEY`, `CONTRACT_VIEWER_KEY`,
-`CONTRACT_ADMIN_KEY` and `CONTRACT_RESUME_RANKER_KEY` (and the other `CONTRACT_*` settings from section 2) apply to every target.
+`CONTRACT_ADMIN_KEY`, `CONTRACT_RESUME_RANKER_KEY` and `CONTRACT_REVIEWER_KEY` (and the other `CONTRACT_*` settings from section 2) apply to every target.
 Per-target values go in a JSON file named by `TESTER_TARGETS_FILE`:
 `{"https://their-system.example": {"CONTRACT_SYSTEM_KEY": "...", "CONTRACT_SYSTEM_ID": "..."}}`.
 Keys are never part of a URL or the registry.

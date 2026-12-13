@@ -1,10 +1,10 @@
 """Event creation (REQ-03) and retrieval (GET /v1/events, GET /v1/events/{id}).
 
-Review, disposition and deadline logic (Phase 4) belong in their own modules and reference
+Review, disposition and deadline logic (Phase 4) live in app.modules.review and reference
 events by id.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,7 +16,8 @@ from app.modules.events.repository import EventFilters
 from app.modules.ledger.interface import LedgerEntryType, LedgerWriter
 from app.modules.metrics.models import MetricSample
 from app.modules.notifications.interface import NotificationType, Notifier
-from app.modules.review.models import HarmField
+from app.modules.records.service import open_vault, revealed_evidence, revealed_rationales
+from app.modules.review.models import Disposition, HarmField
 from app.modules.thresholds.models import ThresholdVersion
 
 # Roles allowed to read events. Monitored-system keys only submit metrics (Section 5.1).
@@ -41,11 +42,21 @@ class EventPage:
 
 @dataclass(frozen=True)
 class EventRecord:
-    """One event as GET /v1/events/{id} returns it: the row plus its harm fields (B-07)."""
+    """One event as GET /v1/events/{id} returns it: the row, its harm fields (B-07) and its
+    dispositions (B-09)."""
 
     event: Event
     # Art. 3(49) order; empty for monitoring gaps (INV-12) and breaches flagged before Phase 4.
     harm_fields: list[HarmField]
+    # Oldest first; empty until a reviewer assigns a tier.
+    dispositions: list[Disposition] = field(default_factory=list)
+    # Each disposition's rationale in plaintext, by seq. The stored value is sealed (REQ-16); a
+    # rationale reads as null once the event's personal data has been erased, or if missing here.
+    rationales: dict[int, str | None] = field(default_factory=dict)
+    # Each harm field's reviewer evidence in plaintext, by name (contract delta A5); sealed in
+    # storage like the rationale, null once erased or if missing here.
+    evidence: dict[str, str | None] = field(default_factory=dict)
+    personal_data_erased_at: datetime | None = None
 
 
 def event_payload(event: Event) -> dict[str, Any]:
@@ -162,4 +173,13 @@ def get_event(
             event_id=event.id,
         )
         harm_fields = uow.harm_fields.for_event(event.id)
-    return EventRecord(event=event, harm_fields=harm_fields)
+        dispositions = uow.dispositions.for_event(event.id)
+        vault = open_vault(uow, event.id)
+    return EventRecord(
+        event=event,
+        harm_fields=harm_fields,
+        dispositions=dispositions,
+        rationales=revealed_rationales(vault, dispositions),
+        evidence=revealed_evidence(vault, harm_fields),
+        personal_data_erased_at=vault.erased_at,
+    )
