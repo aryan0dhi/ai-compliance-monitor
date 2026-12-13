@@ -13,12 +13,41 @@ The Phase 2 specification is the source of truth for requirements (REQ-xx), acce
 [HANDOFF.md](HANDOFF.md).** It covers the interfaces to implement, reusable functions,
 compatibility rules, testing patterns, open decisions and unverified security checks.
 
-**Status (2026-10-18):** Phase 3 scope is implemented: REQ-01, 02, 03, 04, 06, 14, the storage
-part of REQ-05 and the Phase 3 role checks of REQ-13, plus the `/v1/test/*` routes and the
-background worker. 503 tests pass against PostgreSQL 16 (95.7% line coverage), and the black-box
-contract suite passes 27/27 against a live API + worker. **Cross-team testing:** see
-[docs/cross-team-testing.md](docs/cross-team-testing.md). Several contract details still await
-pod agreement ([docs/spec-decisions.md](docs/spec-decisions.md)).
+**Status (2026-12-13):** `GET /v1/meta` lists phases 3, 4 and 5.
+
+- **Phase 3** (monitoring, notification, audit): REQ-01, 02, 03, 04, 06, 14, the storage part of
+  REQ-05 and REQ-13's role checks, plus the `/v1/test/*` routes, the background worker, opaque
+  ids, uniform error bodies (B-22) and the shared fixtures (B-20).
+- **Phase 4** (review and disposition):
+  - REQ-07 harm fields: #37.
+  - `UNDER_REVIEW` when the reviewer is notified: #50, D-21.
+  - REQ-08a/b and 09 dispositions and revisions: #38.
+  - REQ-10 and 15 Article 73 deadlines: #39.
+  - REQ-11 reminders at 50/80/100 %: #40.
+  - Refused attempts in the ledger (Model 5 Ex-4): #67.
+- **Phase 5** (reporting, retention, operations), progress log in
+  [docs/phase5-progress.md](docs/phase5-progress.md):
+  - REQ-12 Article 73 reports and submission: #41; served as `pod-h-report-1` with a PDF form,
+    the Model 2 evidence window and its hash (D-30).
+  - REQ-16 crypto-shredding with per-event keys: #70.
+  - REQ-05 retention guard (no deletion before `retain_until`): #69, part.
+  - REQ-06 scheduled ledger verification with a critical alert: #71.
+  - The other team's contract delta (Δ1 to Δ11, A1 to A7), D-29.
+  - Operations note (signals, alerts, backups, recovery, releases):
+    [docs/operations.md](docs/operations.md).
+- **Phase 6** (closing changes, D-32): `401` before validation errors (B-22), the ledger head
+  anchored outside the database, `/metrics`, liveness aliases, scheduled backups, retried
+  deadlocked resets, AC-16 contract tests and a load test ([docs/load-test.md](docs/load-test.md)).
+- **Tests.** 1,200 pass against PostgreSQL 16 in CI, with 96.7 % line coverage. The black-box
+  contract suite passes 61/61 against a live API, worker and tester.
+- **Deployed** for cross-team testing at <https://34-57-175-31.sslip.io>, with the tester at
+  `/tester`. `GET /v1/meta` shows the deployed commit as `build` (#45).
+- **Open.**
+  - Cross-team runs: #43, [docs/cross-team-testing.md](docs/cross-team-testing.md).
+  - Pod agreement on the interim decisions: #42, [docs/spec-decisions.md](docs/spec-decisions.md).
+  - Evidence-bundle hash on the event itself (#68, D-05) and the AC-05 checkpoint (#69, D-18):
+    both wait on the pod.
+  - Branch protection on `main`: #44.
 
 ## Stack
 
@@ -111,11 +140,11 @@ scripts/                start-api.sh; verify_ledger_export.py (standalone ledger
 | `systems` | `monitored_system` (shared) |
 | `metrics` | REQ-01 metric ingestion, `POST /v1/metrics` |
 | `thresholds` | REQ-03 threshold config and breach detection |
-| `events` | REQ-03 event creation, REQ-05 storage, `GET /v1/events` (Phase 4 review: TBD) |
+| `events` | REQ-03 event creation, REQ-05 storage, `GET /v1/events` |
 | `review` | REQ-07 harm fields, REQ-08–10 dispositions and deadlines, REQ-11 reminders, REQ-12 reports (`/v1/events/{id}/report`) |
 | `auth` | REQ-13 API keys (hashed) and roles |
 | `ledger` | REQ-06/14 hash-chained audit ledger, `/v1/ledger/*`, `/v1/events/{id}/audit` (REQ-16: Phase 5) |
-| `notifications` | REQ-04 outbox, `POST /v1/webhooks`, delivery (REQ-11 reminders: Phase 4) |
+| `notifications` | REQ-04 outbox, `POST /v1/webhooks`, delivery (flag notifications and REQ-11 reminders) |
 | `monitoring_gaps` | REQ-02 gap detection |
 | `worker` | background loop: gap sweeps, webhook delivery, REQ-04 overdue alerts, heartbeat |
 | `testing` | `/v1/test/clock/advance`, `/v1/test/clock`, `/v1/test/reset`, baseline fixtures |
