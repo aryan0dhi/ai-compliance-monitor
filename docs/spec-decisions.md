@@ -42,27 +42,58 @@ final, because cross-team tests depend on them.
 
 ## Agenda for the next pod meeting
 
-Ordered by impact on cross-team testing:
+Refreshed 2026-12-13 (#42). Each item has the team's proposal; in almost every case that is what
+the service already does, so agreeing costs no code. What a change would cost is in
+[HANDOFF.md](../HANDOFF.md) §10.2 ("If changed") and in each D-xx section below.
 
-1. **D-06**: pagination shape, who may read events, `400` for invalid queries, and the id
-   length/pattern bound (opaque ids). The other team's harness will call these endpoints
-   directly.
-2. **D-09**: one event per breaching sample (current) or one per breach episode. This changes
-   how many events and notifications AC-03/AC-04/AC-16 should expect.
-3. **D-04**: status codes for duplicate submissions (`200`/`409` now).
-4. **D-07**: how thresholds are configured, and the shared fixture format for
-   `/v1/test/reset`. Proposed: `docs/pod-interface/fixtures.json`, with the Model 5 scenarios
-   (D-16).
-5. **D-01**: shared fixtures must say whether each threshold is `above` or `below`.
-6. **D-03** (with D-12): confirm the team decision of 2026-11-17 (Section 5 names, report states
-   internal, gap states unchanged).
-7. **D-08**: whether listing events writes ledger entries.
-8. **D-21** (with D-12): a breach goes `UNDER_REVIEW` when its flag notification is first
-   accepted, and stays `FLAGGED` with no webhook.
-9. **D-05** and **D-10**: needed before Phase 5 retention and evidence hashing.
-10. **D-11** to **D-16**: added with gap detection, notifications, auth, the ledger and the test
-    routes (Phase 3). D-13 and D-16 matter first, because the other team's harness needs keys,
-    fixtures and the test clock.
+### 1. Blocks code
+
+1. **D-05, evidence-bundle window.** Blocks #68. *Proposal: option (b).* Keep Model 2's ±1 h and
+   hash it once `t + 1 h` has passed (worker job; the hash is null for the first hour). Reports
+   already build exactly this bundle and its `evidence_sha256` (D-30), so the event's hash would
+   reuse the same canonical form.
+2. **D-28, erasure instead of deletion.** Decides whether #69 needs any more code. *Proposal:*
+   erasing personal data at the end of retention is the whole of REQ-05's end of life (no row
+   deletion; REQ-05 is a minimum), plus the additive `personal_data_erased_at` field on
+   `GET /v1/events/{id}`. An erased report is already `410 RECORD_ERASED` per Δ2 (D-29).
+3. **D-18, AC-05 checkpoint.** Confirm only: erasure waits until
+   `max(retain_until, detected_at + 6 months + 1 day)`, so AC-05 passes under either reading.
+   *Proposal:* keep that.
+
+### 2. Changes what cross-team tests expect
+
+4. **D-09, repeated breaches.** *Proposal: (a), one event per breaching sample* (REQ-03's
+   literal reading). (b) changes what AC-03/AC-04/AC-16 count and needs an episode-end rule.
+5. **D-06, what remains open.** The error body is settled (Δ7: `error_code` and `message` next to
+   `detail`). *Proposal:* keep the rest as implemented: page envelope
+   `{items, total, limit, offset}`, `viewer`/`reviewer`/`admin` read events and system keys get
+   `403`, `400` for invalid queries, ids of 1–64 characters from `[A-Za-z0-9._~-]`.
+6. **D-04, duplicate samples.** *Proposal:* keep `200` for an identical repeat and `409` for a
+   conflicting one; never a second event.
+7. **D-07 and D-16, configuration and the test environment.** *Proposal:* no configuration
+   endpoints in the cross-team contract; systems, thresholds (with D-01's `direction`) and keys
+   are seeded by `/v1/test/reset` from `docs/pod-interface/fixtures.json`; the test clock only moves
+   forward and reset sets it back (D-16).
+8. **D-13 and the delta's "viewer writes" input (D-29).** *Proposal:* webhooks and test routes
+   stay admin-only (Phase 2 §5.1: viewers don't write). Our contract tests accept either answer
+   from other teams. Opening them needs instructor sign-off.
+9. **D-08, logging event lists.** *Proposal:* keep: only `GET /v1/events/{id}` writes a `VIEW`
+   entry, as Section 5.1 says; listing writes none.
+
+### 3. Confirm the interim behaviour (one vote for the batch)
+
+- Phase 3: **D-01** threshold direction, **D-03**/**D-12** state names, **D-10** timestamps
+  (no window beyond Δ9's 9999-07-01 cutoff), **D-11** inclusive gap boundary, **D-14** ledger
+  hashing, **D-15** webhook delivery, **D-17** cadence (test-side check).
+- Phase 4: **D-20** prefill, **D-21** `UNDER_REVIEW` on first accepted notification, **D-22**
+  dispositions, **D-23** deadlines, **D-24** reminders.
+- Phase 5: **D-25** reports (shape now D-30), **D-26** refused attempts in the ledger, **D-27**
+  verification alert format.
+
+Team-only, not on the agenda: D-02, D-19, D-29 (agreed), D-30, D-31, D-32.
+
+After the meeting: set each D-xx status in the table above, tick #42, and open an issue for any
+change (cost in HANDOFF §10.2).
 
 ## D-01: Threshold direction (REQ-03, AC-03)
 
