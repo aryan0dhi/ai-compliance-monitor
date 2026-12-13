@@ -1,6 +1,6 @@
 # Handoff: metrics, thresholds and event storage (REQ-01, REQ-03, REQ-05 storage)
 
-**Owner:** Aryan · **Branch:** `main` · **Last updated:** 2026-11-21
+**Owner:** Aryan · **Branch:** `main` · **Last updated:** 2026-12-13
 
 This is for the developers building authentication, audit logging, notifications, monitoring-gap
 detection, the background worker and the test routes. It covers what exists, how to plug in, and
@@ -15,14 +15,16 @@ what is still open. The Phase 2 submission is the source of truth; where it is a
 | REQ-03 thresholds (above/below, strict) and FLAGGED events | Implemented, unit + contract tested (AC-03 boundaries included) |
 | REQ-03 threshold configuration | Service function only (`add_threshold_version`); no endpoint (D-07) |
 | `GET /v1/events`, `GET /v1/events/{id}` | Implemented, unit + contract tested |
-| REQ-05 storage (`retain_until`, constraint, RESTRICT FKs) | Implemented. **Retention enforcement/purge is Phase 5 and not implemented** |
+| REQ-05 storage (`retain_until`, constraint, RESTRICT FKs) | Implemented. Phase 5: a trigger refuses deleting an event (or lowering `retain_until`) before retention ends (#76); at the end of retention personal data is crypto-shredded instead of deleted (#75, D-28). AC-05 checkpoint still open (D-18, #69) |
 | Real-PostgreSQL integration tests | Run in CI on PostgreSQL 16 (`REQUIRE_POSTGRES=1`), plus Schemathesis on PostgreSQL with the real auth, ledger and notifier |
 | Pod decisions D-01, D-03 to D-16 | Interim behavior implemented; agreement pending (backlog §10.2, spec-decisions D-11 to D-16) |
 | REQ-13 auth (API keys, roles), REQ-06/14 ledger, REQ-04 notifications, REQ-02 gaps, test routes, worker | **Implemented 2026-10-18** (§4 describes how; [docs/cross-team-testing.md](docs/cross-team-testing.md) for podmates) |
-| Phase 4 review (`app/modules/review`): REQ-07 harm fields, `UNDER_REVIEW` on notification, REQ-08a/b/09 dispositions, REQ-10/15 deadlines, REQ-11 reminders | **Implemented 2026-11-21**: #37, #50, #38, #39, #40; D-20 to D-24. `/v1/meta` still lists phase 3 only: Ex-4's refused attempts aren't ledgered yet |
-| REQ-12 Article 73 report and submission (Phase 5 endpoints) | **Implemented 2026-11-21**: #41, D-25 |
+| Phase 4 review (`app/modules/review`): REQ-07 harm fields, `UNDER_REVIEW` on notification, REQ-08a/b/09 dispositions, REQ-10/15 deadlines, REQ-11 reminders | **Implemented 2026-11-21**: #37, #50, #38, #39, #40; D-20 to D-24. Refused attempts are ledgered (Ex-4, #67) |
+| REQ-12 Article 73 report and submission (Phase 5 endpoints) | **Implemented 2026-11-21**: #41, D-25; `pod-h-report-1` document, PDF and evidence hash since (D-30) |
+| Phase 5 operations: REQ-16 crypto-shredding, scheduled ledger verification with a critical alert, contract delta | **Implemented 2026-11-22**: #70, #71, D-26 to D-31; [docs/operations.md](docs/operations.md). `/v1/meta` lists phases 3, 4, 5 |
+| Phase 6 closing changes | **Implemented 2026-12-13**: D-32 (B-22 auth first, external ledger anchor, `/metrics`, liveness aliases, backups); load test in [docs/load-test.md](docs/load-test.md) |
 | Cross-team deployment | GCP VM at <https://34-57-175-31.sslip.io> (tester at `/tester`); `GET /v1/meta` `build` is the deployed commit (#45). Runs with podmates: #43 |
-| Test suite | 926 pass on PostgreSQL 16 in CI (96 % line coverage); contract suite 43/43 against the live stack |
+| Test suite | 1,200 pass on PostgreSQL 16 in CI (96.7 % line coverage); contract suite 61/61 against the live stack |
 
 What a caller sees today: a valid key is required (`401` otherwise; issue keys with
 `python -m app.cli`). A breach stores the event, its `FLAGGED` ledger entry and an outbox row in
@@ -104,7 +106,7 @@ class Role: SYSTEM | VIEWER | REVIEWER | ADMIN
 
 ### 4.2 Audit ledger (REQ-06, REQ-14, REQ-16): `app/modules/ledger/interface.py`
 
-Implemented: `SqlLedgerWriter` (hash chain, D-14), `/v1/ledger/export`, `/v1/ledger/verify`, `/v1/events/{id}/audit`. REQ-16 (crypto-shredding) is Phase 5.
+Implemented: `SqlLedgerWriter` (hash chain, D-14), `/v1/ledger/export`, `/v1/ledger/verify`, `/v1/events/{id}/audit`. REQ-16 crypto-shredding (#75, D-28), scheduled verification with a critical alert (#74, D-27) and the external chain-head anchor (`app/modules/ledger/anchor.py`, D-32) came in Phases 5 and 6.
 
 ```python
 class LedgerWriter(Protocol):
@@ -342,8 +344,7 @@ Current behavior is implemented and tested; the "If changed" column is the follo
 
 ### 10.3 Later phases for this area (not started)
 
-- [ ] Phase 5 retention (REQ-05): purge data after `retain_until`, keep each event's
-      evidence-window samples until then (D-05), and document the 7-day Lightsail backup
-      retention. Today only storage is implemented (column + minimum-six-months constraint +
-      RESTRICT FKs); nothing prevents or performs early deletion.
+- [ ] Retention (REQ-05, #69): early deletion is refused (#76) and personal data is erased at
+      the end of retention (#75, D-28); still open are the AC-05 checkpoint (D-18) and the
+      event's own evidence-bundle hash (#68, D-05). Backups: [docs/operations.md](docs/operations.md).
 - [ ] Unbounded growth: no request size limit or rate limit on `POST /v1/metrics` (see §9).

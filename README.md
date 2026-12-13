@@ -13,29 +13,41 @@ The Phase 2 specification is the source of truth for requirements (REQ-xx), acce
 [HANDOFF.md](HANDOFF.md).** It covers the interfaces to implement, reusable functions,
 compatibility rules, testing patterns, open decisions and unverified security checks.
 
-**Status (2026-11-21):**
+**Status (2026-12-13):** `GET /v1/meta` lists phases 3, 4 and 5.
 
 - **Phase 3** (monitoring, notification, audit): REQ-01, 02, 03, 04, 06, 14, the storage part of
   REQ-05 and REQ-13's role checks, plus the `/v1/test/*` routes, the background worker, opaque
   ids, uniform error bodies (B-22) and the shared fixtures (B-20).
-- **Phase 4** (review and disposition), merged 2026-11-21:
+- **Phase 4** (review and disposition):
   - REQ-07 harm fields: #37.
   - `UNDER_REVIEW` when the reviewer is notified: #50, D-21.
   - REQ-08a/b and 09 dispositions and revisions: #38.
   - REQ-10 and 15 Article 73 deadlines: #39.
   - REQ-11 reminders at 50/80/100 %: #40.
-  - REQ-12 reports and submission: #41, Phase 5 endpoints in the pod contract.
-- **Not yet listed in `/v1/meta`.** `/v1/meta` still lists only phase 3. Model 5 Ex-4 expects
-  refused attempts (`viewer-tier`, `premature-report`) in the ledger, and nothing writes those
-  yet (D-22, D-25).
-- **Tests.** 926 pass against PostgreSQL 16 in CI, with 96 % line coverage. The black-box
-  contract suite passes 43/43 against a live API, worker and tester.
+  - Refused attempts in the ledger (Model 5 Ex-4): #67.
+- **Phase 5** (reporting, retention, operations), progress log in
+  [docs/phase5-progress.md](docs/phase5-progress.md):
+  - REQ-12 Article 73 reports and submission: #41; served as `pod-h-report-1` with a PDF form,
+    the Model 2 evidence window and its hash (D-30).
+  - REQ-16 crypto-shredding with per-event keys: #70.
+  - REQ-05 retention guard (no deletion before `retain_until`): #69, part.
+  - REQ-06 scheduled ledger verification with a critical alert: #71.
+  - The other team's contract delta (Δ1 to Δ11, A1 to A7), D-29.
+  - Operations note (signals, alerts, backups, recovery, releases):
+    [docs/operations.md](docs/operations.md).
+- **Phase 6** (closing changes, D-32): `401` before validation errors (B-22), the ledger head
+  anchored outside the database, `/metrics`, liveness aliases, scheduled backups, retried
+  deadlocked resets, AC-16 contract tests and a load test ([docs/load-test.md](docs/load-test.md)).
+- **Tests.** 1,200 pass against PostgreSQL 16 in CI, with 96.7 % line coverage. The black-box
+  contract suite passes 61/61 against a live API, worker and tester.
 - **Deployed** for cross-team testing at <https://34-57-175-31.sslip.io>, with the tester at
   `/tester`. `GET /v1/meta` shows the deployed commit as `build` (#45).
 - **Open.**
   - Cross-team runs: #43, [docs/cross-team-testing.md](docs/cross-team-testing.md).
   - Pod agreement on the interim decisions: #42, [docs/spec-decisions.md](docs/spec-decisions.md).
-  - Phase 5: retention purge, crypto-shredding.
+  - Evidence-bundle hash on the event itself (#68, D-05) and the AC-05 checkpoint (#69, D-18):
+    both wait on the pod.
+  - Branch protection on `main`: #44.
 
 ## Stack
 

@@ -48,5 +48,6 @@ Migration line: `0009` on main → `0010` (#73) → `0011` (#74) → `0012` (#75
 - **D-28 (pod):** the additive `personal_data_erased_at` field and `409` for an erased report.
 - **D-05 (pod):** evidence-bundle window, before #68 can be built without inventing a rule.
 - **D-18 (pod):** AC-05 checkpoint. Erasure waits one extra day so either reading passes.
-- **Deployment (needs approval):** the VM still runs pre-Phase-4 code. Deploying `0012` adds
-  `RECORD_KEY_MASTER_KEY` to the VM's `.env` (created by `deploy/gcp/remote-up.sh`); back it up.
+- **Deployment:** done. On 2026-12-13 the VM served `f3301e0` (Phase 6) with phases 3, 4 and 5 in
+  `GET /v1/meta`. `RECORD_KEY_MASTER_KEY` lives in the VM's `.env` (created by
+  `deploy/gcp/remote-up.sh`); keep a backup of it away from the database backups.
