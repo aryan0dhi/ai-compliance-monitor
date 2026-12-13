@@ -124,3 +124,31 @@ def test_healthz_against_real_database(client):
     """Runs inside docker compose, where the db service is available."""
     resp = client.get("/healthz")
     assert resp.status_code == 200, resp.json()
+
+
+def test_healthz_version_falls_back_to_the_build_sha(client, monkeypatch):
+    """Phase 6: with no APP_VERSION, /healthz reports the commit the image was built from."""
+    monkeypatch.setattr(health, "check_database", lambda: None)
+    monkeypatch.setattr(health, "worker_status", lambda: "ok")
+    monkeypatch.setattr(health, "_platform_status", lambda: dict(PLATFORM))
+    monkeypatch.delenv("APP_VERSION", raising=False)
+    monkeypatch.setenv("GIT_SHA", "a163b7f0754122232be6cf72e04a2d24333de09d")
+    health.get_settings.cache_clear()
+    try:
+        assert client.get("/healthz").json()["version"] == (
+            "a163b7f0754122232be6cf72e04a2d24333de09d"
+        )
+    finally:
+        health.get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("path", ["/health", "/v1/health"])
+def test_liveness_aliases_return_the_healthz_body(client, monkeypatch, path):
+    """Other teams' testers probe /health or /v1/health; both answer like /healthz, no key."""
+    monkeypatch.setattr(health, "check_database", lambda: None)
+    monkeypatch.setattr(health, "worker_status", lambda: "ok")
+    monkeypatch.setattr(health, "_platform_status", lambda: dict(PLATFORM))
+    resp = client.get(path)
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "ok"
+    assert resp.json() == client.get("/healthz").json()
