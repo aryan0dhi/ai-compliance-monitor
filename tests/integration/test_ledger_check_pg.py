@@ -156,3 +156,44 @@ def test_only_ledger_alerts_have_no_event(pg_engine):
         conn.execute(sql, {"id": uuid.uuid4(), "t": "ledger_alert", "c": T0})
     with pytest.raises(IntegrityError), pg_engine.begin() as conn:
         conn.execute(sql, {"id": uuid.uuid4(), "t": "flag_notification", "c": T0})
+
+
+def test_a_sql_rewrite_of_the_chain_and_its_checks_is_caught_by_the_external_anchor(
+    make_uow, ledger, clock, pg_sessionmaker, tmp_path
+):
+    """The attack the in-database comparison can't see: with database access only, replace the
+    whole chain with a consistent one and delete every ledger_check row. The anchor file, kept
+    outside PostgreSQL, still holds the old head (REQ-06, D-27)."""
+    from app.modules.ledger.anchor import FileAnchorStore
+    from app.modules.ledger.models import HeadCheck
+
+    store = FileAnchorStore(tmp_path / "ledger-head.json")
+
+    def anchored_check():
+        return run_ledger_check(
+            make_uow(),
+            clock=clock,
+            interval=DAY,
+            max_delay=timedelta(minutes=15),
+            force=True,
+            anchor_store=store,
+        )
+
+    append(make_uow, ledger, 4)
+    assert anchored_check().check.valid
+    assert store.read().head_seq == 4
+
+    with pg_sessionmaker.begin() as s:
+        s.execute(text("DELETE FROM ledger_check"))
+        s.execute(text("DELETE FROM ledger_entry"))
+    for i in range(4):  # same length, consistent hashes, different history
+        with make_uow() as uow:
+            ledger.append(
+                uow.session, entry_type="VIEW", actor_id=None, payload={"n": i, "edited": True}
+            )
+
+    result = anchored_check()
+    assert not result.check.valid
+    assert result.check.head_check == HeadCheck.MISMATCH
+    assert "external anchor" in result.check.problem
+    assert result.alert_queued and len(alerts(pg_sessionmaker)) == 1

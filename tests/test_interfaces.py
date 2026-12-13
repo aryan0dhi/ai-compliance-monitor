@@ -64,6 +64,45 @@ class TestAuthentication:
         new = probe_client.get("/v1/_probe", headers={"Authorization": f"Bearer {second.api_key}"})
         assert (old.status_code, new.status_code) == (401, 200)
 
+    @pytest.mark.parametrize(
+        "headers",
+        [{}, {"Authorization": "Bearer acm_not-a-real-key"}, {"Authorization": "Basic eDp5"}],
+    )
+    @pytest.mark.parametrize("body", [b"{not json", b'{"system_id": 1}'])
+    def test_b22_no_valid_key_is_401_even_when_the_body_is_malformed(self, uow, headers, body):
+        """B-22: authentication answers before body validation, so an unauthenticated caller
+        gets 401 for malformed and schema-invalid bodies alike, never 400."""
+        app = create_app()
+        app.dependency_overrides[get_uow] = lambda: uow
+        resp = TestClient(app).post(
+            "/v1/metrics", content=body, headers={"Content-Type": "application/json", **headers}
+        )
+        assert resp.status_code == 401, resp.text
+        assert resp.headers["WWW-Authenticate"] == "Bearer"
+        assert resp.json() == {"detail": "Missing or invalid API key"}
+
+    def test_b22_a_valid_key_still_gets_400_for_a_malformed_body(self, uow):
+        system_id = uow.seed_system()
+        issued = create_user(uow, name="sys-b22", role=Role.SYSTEM, system_id=system_id)
+        app = create_app()
+        app.dependency_overrides[get_uow] = lambda: uow
+        resp = TestClient(app).post(
+            "/v1/metrics",
+            content=b"{not json",
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {issued.api_key}",
+            },
+        )
+        assert resp.status_code == 400
+        assert resp.json()["error_code"] == "MALFORMED_BODY"
+
+    def test_b22_query_errors_on_protected_routes_are_also_401_without_a_key(self, uow):
+        app = create_app()
+        app.dependency_overrides[get_uow] = lambda: uow
+        resp = TestClient(app).get("/v1/events", params={"limit": "abc"})
+        assert resp.status_code == 401
+
     def test_system_key_carries_its_system_id(self, probe_client, uow):
         system_id = uow.seed_system()
         issued = create_user(uow, name="sys", role=Role.SYSTEM, system_id=system_id)

@@ -2,12 +2,14 @@
 
 import logging
 import re
+from collections.abc import Callable
 from enum import StrEnum
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger(__name__)
@@ -96,14 +98,26 @@ def _allowed_methods(request: Request) -> str:
     return ", ".join(sorted(methods))
 
 
-def register_error_handlers(app: FastAPI) -> None:
+def register_error_handlers(
+    app: FastAPI, *, needs_auth_first: Callable[[Request], bool] | None = None
+) -> None:
+    """`needs_auth_first(request)` (B-22) says whether a request that failed validation lacks a
+    valid key for a protected route; such requests get 401 instead of 400. It is passed in by
+    the app factory so this core module doesn't depend on the auth module."""
+
     @app.exception_handler(UnimplementedError)
     async def _unimplemented(_: Request, exc: UnimplementedError) -> JSONResponse:
         return JSONResponse(status_code=501, content={"detail": str(exc)})
 
     # Phase 2 Section 5: malformed or invalid input is 400 Bad Request (FastAPI defaults to 422).
     @app.exception_handler(RequestValidationError)
-    async def _invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+    async def _invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+        if needs_auth_first is not None and await run_in_threadpool(needs_auth_first, request):
+            return JSONResponse(
+                status_code=401,
+                content=error_body("Missing or invalid API key"),
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         errors = [
             {"loc": list(err.get("loc", ())), "msg": err.get("msg", ""), "type": err.get("type")}
             for err in exc.errors()

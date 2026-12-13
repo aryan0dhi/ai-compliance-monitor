@@ -37,6 +37,8 @@ final, because cross-team tests depend on them.
 | D-28 | REQ-16 erasure: what is personal data, when it is erased, how reads show it | Interim (team, #70, from Phase 2 Q7.1/Q7.2); **pod** to confirm the API field |
 | D-29 | The other team's Phase 5 contract delta (`delta.md`, Δ1–Δ11, A1–A7) | Agreed by both teams; implemented except viewer writes |
 | D-30 | The Δ1 report schema (`report.schema.json`, `pod-h-report-1`) and its PDF | Implemented (team) |
+| D-31 | Tester coverage for Phase 5 (testing interface "Coverage fields", `coverage.model`) | Implemented (team); the design-requirement list is ours to confirm |
+| D-32 | Phase 6 closing changes: B-22 auth first, external ledger anchor, `/metrics`, reset retry (A6), liveness aliases | Implemented (team) |
 
 ## Agenda for the next pod meeting
 
@@ -754,8 +756,8 @@ unchanged (scope check on the PR) and merged on that basis.
   have the baseline's names).
 - A5: each harm field on `GET /v1/events/{id}` has `evidence` (the reviewer's text, sealed in
   storage); after erasure it, like every rationale, is `null` and the event is still `200`.
-- A6: reset already empties every Phase 5 table and keeps `reset_count` + 1; the deadlock retry
-  (`500` after three) is not built: our reset is one transaction.
+- A6: reset already empties every Phase 5 table and keeps `reset_count` + 1. The deadlock retry
+  (`500` after three) was added in Phase 6 (D-32): each attempt is a fresh transaction.
 
 
 **Open input "viewer writes", not implemented.** The delta notes that viewers may call
@@ -763,6 +765,41 @@ unchanged (scope check on the PR) and merged on that basis.
 viewers "can read events/audit/ledger but not write", and opening them would let a viewer send
 event data to any URL, wipe the shared environment, or advance the clock past retention and
 trigger irreversible erasure (REQ-16). Changing it needs instructor sign-off.
+
+## D-32: Phase 6 closing changes
+
+**B-22, authentication before validation (fixed).** FastAPI validates the body and query before it
+resolves dependencies, so a malformed request with no key got `400`, contrary to B-22 and to
+`auth/interface.py`'s own docstring. The validation error handler now asks
+`request_needs_auth_first`: if the matched route depends on `get_principal` and the request has
+no valid key, the answer is `401` with the usual body. Requests with a valid key still get `400`.
+Unit tests that override `get_principal` are unaffected. Contract test:
+`test_b22_malformed_json_without_a_valid_key_is_401`.
+
+**External ledger anchor (REQ-06, completes the Phase 5 plan in Phase 2 §6.3).** After each
+passing check, the verified head (`seq`, `entry_hash`, time) is written atomically to
+`LEDGER_ANCHOR_PATH`, a file on its own Docker volume (`ledger_anchor`), not in PostgreSQL.
+Every check also compares the chain with it. This catches what the in-database comparison can't:
+someone with database access only rewriting the chain *and* the `ledger_check` rows
+(`test_a_sql_rewrite_of_the_chain_and_its_checks_is_caught_by_the_external_anchor`). An
+unreadable anchor file fails the check rather than being treated as "no anchor". A test reset
+deletes the anchor with the ledger. Limit: the file is on the same VM; the daily backup copies it
+to `BACKUP_BUCKET` when configured, which takes it off the machine.
+
+**`GET /metrics` (Phase 6 Q2.2).** Prometheus text, readers only, computed from the database on
+each scrape; listed in docs/operations.md §1.
+
+**Liveness aliases.** `/health` and `/v1/health` return the `/healthz` body. Team 8's tester got
+`404` on its liveness probe in Phases 4 and 5; which path it calls is to be confirmed with them.
+`/healthz`'s `version` falls back to the build commit when `APP_VERSION` is unset.
+
+**Outgoing contract test for viewer webhooks.** `test_only_admins_register_webhooks` failed
+services that follow the delta's open input (viewers may register). It now requires `403` for
+system keys only and accepts `201`, `403` or `422` from a viewer, so both D-13 and the delta pass.
+
+**Still not changed, by decision:** viewer writes stay admin-only (D-29, security reasons, needs
+instructor sign-off) and NOT_SERIOUS events still get no closure report (D-30, would change a
+Phase 2 acceptance example). The AC-16 contract test accepts either behaviour from other teams.
 
 ## Other notes
 
@@ -856,3 +893,33 @@ This section records our choices where the schema leaves one, and what is still 
   Contact, address and product details are `not_available`. Everything that needs judgement is
   `requires_reviewer_input`. 4.2.b (the not-reportable rationale) is `not_available`, because
   NOT_SERIOUS events have no report here.
+
+## D-31: Tester coverage for Phase 5 (course testing interface, "Coverage fields")
+
+**Rule.** The testing interface asks every suite report for `code`, `component` and `system`
+coverage. From Phase 5 it also asks for `model`, but only when the tester tests its own team's
+system. Coverage is about what the suite *evaluated*; `results` say whether the system behaved.
+
+**Before.** Component and system coverage counted only tags of **passing** tests, against the
+Phase 3 lists (9 endpoints, 6 ACs). There was no `model` entry.
+
+**Now** (`tester/main.py`, `tests/contract/scope.py`):
+- `component`: the 17 pod-interface operations up to Phase 5 (`docs/pod-interface/openapi.yaml`;
+  a test keeps the two in step).
+- `system`: AC-01 to AC-18. Phase 2 §6.4 puts all of them in scope by Phase 5.
+- `model`: our 18 design requirements from the Phase 4 design: 8 Model 1 states, the 5 Model 4
+  invariants the design marks API-checkable, and the 5 Model 5 examples. The mapping to tests is
+  [`docs/testing-interface/model-coverage.md`](testing-interface/model-coverage.md). It is
+  included when the target is in `TESTER_SELF_URLS`, and omitted otherwise.
+- An item counts once when a test that **passed or failed** evaluated it.
+- A Model 5 scenario reports what its executed steps evaluated (`record_property("covers")`): the
+  ACs of each step (`STEP_ACS`), the operations it called, and the states it checked. The example
+  itself counts only when no step was deferred. Static `@covers` tags apply to every other test.
+
+**To confirm.**
+- The design-requirement list is the team's choice. It is one place to edit (`DESIGN_REQUIREMENTS`
+  in `scope.py`) if the team lists more (for example all thirteen Model 4 invariants) for this
+  milestone.
+- Δ5 and Δ6 (verification runs, erasure) were added to the pod interface's `openapi.yaml` in
+  Phase 6, so they are components now (20 operations).
+

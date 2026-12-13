@@ -77,11 +77,24 @@ _UNKNOWN_PLATFORM = {
 }
 
 
+def service_version() -> str | None:
+    """APP_VERSION if set, else the commit the image was built from (same value as /v1/meta's
+    build), so /healthz ties the running instance to a release. None when neither is known."""
+    settings = get_settings()
+    if settings.app_version:
+        return settings.app_version
+    return settings.git_sha if settings.git_sha != "unknown" else None
+
+
+# /health and /v1/health are liveness aliases for other teams' testers, which probe those paths
+# (Team 8's tester got 404 on its liveness check in Phases 4 and 5). Same handler and body.
+@router.get("/health", include_in_schema=False)
+@router.get("/v1/health", include_in_schema=False)
 @router.get("/healthz", responses={503: {"description": "Database unreachable"}})
 def healthz(response: Response) -> dict[str, Any]:
     """Database, worker and (contract delta A1) version, last ledger verification and reset
     count. Ledger integrity never makes it 503: only an unreachable database does."""
-    version = get_settings().app_version
+    version = service_version()
     try:
         check_database()
         database = "ok"

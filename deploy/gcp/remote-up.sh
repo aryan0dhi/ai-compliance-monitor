@@ -50,3 +50,8 @@ for attempt in $(seq 1 60); do
     sleep 5
 done
 sudo docker compose ps --format "table {{.Service}}\t{{.Status}}"
+
+# Daily database backup and external-anchor copy at 03:17 UTC (deploy/gcp/backup.sh, Phase 6).
+sudo install -m 755 "$APP/deploy/gcp/backup.sh" /usr/local/bin/compliance-backup
+echo "17 3 * * * root /usr/local/bin/compliance-backup >> /var/log/compliance-backup.log 2>&1" \
+    | sudo tee /etc/cron.d/compliance-backup >/dev/null

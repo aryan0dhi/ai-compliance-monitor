@@ -11,8 +11,9 @@ gets 401, not 400.
 
 import hashlib
 import secrets
+from typing import Any
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.db.uow import UnitOfWork, get_uow
@@ -25,6 +26,7 @@ __all__ = [
     "generate_api_key",
     "get_principal",
     "hash_api_key",
+    "request_needs_auth_first",
 ]
 
 API_KEY_PREFIX = "acm_"
@@ -65,3 +67,34 @@ def get_principal(
     if principal is None:
         raise _unauthorized()
     return principal
+
+
+def _depends_on_principal(dependant: Any) -> bool:
+    for dep in getattr(dependant, "dependencies", ()):
+        if dep.call is get_principal or _depends_on_principal(dep):
+            return True
+    return False
+
+
+def request_needs_auth_first(request: Request) -> bool:
+    """B-22: True when a request that failed validation must get 401 instead of 400.
+
+    FastAPI parses and validates the body and query before it resolves dependencies, so a
+    malformed request with no key would otherwise get 400. This runs from the validation error
+    handler: if the matched route needs a principal and the request has no valid key, the caller
+    is told 401 first, so an unauthenticated client learns nothing about the input rules.
+    Uses the app's own get_uow override, so unit tests that fake the database still work.
+    """
+    route = request.scope.get("route")
+    if route is None or not _depends_on_principal(getattr(route, "dependant", None)):
+        return False
+    if get_principal in request.app.dependency_overrides:
+        return False  # authentication is supplied by an override (unit tests)
+    scheme, _, key = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not key.strip():
+        return True
+    uow_factory = request.app.dependency_overrides.get(get_uow, get_uow)
+    uow = uow_factory()
+    with uow:
+        principal = uow.auth.principal_for_key(hash_api_key(key.strip()))
+    return principal is None

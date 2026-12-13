@@ -400,6 +400,76 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /v1/ledger/verifications:
+    get:
+      tags: [audit]
+      operationId: listVerifications
+      summary: Every ledger verification run, scheduled or manual, newest first
+      description: "Contract delta Δ5 (D-29, agreed 2026-11-22). Readers (viewer, reviewer, admin)."
+      x-phase: 5
+      x-reqs: [REQ-06]
+      responses:
+        "200":
+          description: Runs, newest first (a bare array, like the audit trail)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/VerificationRun" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [audit]
+      operationId: runVerification
+      summary: Verify the whole chain now (trigger MANUAL)
+      description: |
+        Contract delta Δ5. Reviewer keys only. Same checks as the scheduled run, including the
+        comparison with the last passing head; a failed run raises the same critical alert.
+      x-phase: 5
+      x-reqs: [REQ-06]
+      responses:
+        "201":
+          description: The run that was just recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VerificationRun" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/events/{event_id}/erasure:
+    parameters:
+      - $ref: "#/components/parameters/EventId"
+    post:
+      tags: [reports]
+      operationId: eraseRecord
+      summary: Make the event's personal data unreadable now (REQ-16)
+      description: |
+        Contract delta Δ6 (D-29). Reviewer keys only, once `retain_until` has passed (REQ-05).
+        Personal text (rationales, evidence, reports) becomes unreadable; every ledger hash is
+        unchanged and the chain still verifies (AC-18). One `RECORD_ERASED` ledger entry.
+      x-phase: 5
+      x-reqs: [REQ-16, REQ-05]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, description: "Empty or `{}`." }
+      responses:
+        "200":
+          description: Erased
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erasure" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`RETENTION_NOT_EXPIRED` before `retain_until`, or `ALREADY_ERASED`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /v1/webhooks:
     post:
       tags: [notifications]
@@ -784,6 +854,10 @@ components:
             gap_started_at: { type: [string, "null"], format: date-time }
             gap_ended_at: { type: [string, "null"], format: date-time }
             gap_duration_seconds: { type: [integer, "null"], minimum: 0 }
+            personal_data_erased_at:
+              type: [string, "null"]
+              format: date-time
+              description: When the event's personal data was erased (REQ-16, Δ6), else null.
 
     DispositionIn:
       type: object
@@ -892,6 +966,32 @@ components:
         first_mismatch: { type: [integer, "null"], description: seq of the first entry that fails. }
         head_seq: { type: integer, minimum: 0 }
         head_hash: { type: string, pattern: "^[0-9a-f]{64}$" }
+
+    VerificationRun:
+      type: object
+      required: [verification_id, trigger, finished_at, valid, entries_checked, first_mismatch, head_seq, head_hash, head_check, problem]
+      properties:
+        verification_id: { $ref: "#/components/schemas/Id" }
+        trigger: { type: string, enum: [SCHEDULED, MANUAL] }
+        finished_at: { type: string, format: date-time }
+        valid: { type: boolean }
+        entries_checked: { type: integer, minimum: 0 }
+        first_mismatch: { type: [integer, "null"] }
+        head_seq: { type: integer, minimum: 0 }
+        head_hash: { type: string }
+        head_check:
+          type: [string, "null"]
+          enum: [MATCH, MISMATCH, NO_ANCHOR, null]
+          description: How the chain's end compared with the last verified head (D-27).
+        problem: { type: [string, "null"] }
+
+    Erasure:
+      type: object
+      required: [event_id, erased_at, erased_fields]
+      properties:
+        event_id: { $ref: "#/components/schemas/Id" }
+        erased_at: { type: string, format: date-time }
+        erased_fields: { type: array, items: { type: string } }
 
     NotificationType:
       type: string

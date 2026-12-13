@@ -76,10 +76,25 @@ def get_simulated_clock() -> SimulatedClock:
     """FastAPI dependency: this process's simulated clock (replaced by a double in tests)."""
     global _simulated
     if _simulated is None:
-        from app.db.session import get_sessionmaker
-
-        _simulated = SimulatedClock(get_sessionmaker())
+        _simulated = SimulatedClock(clock_sessionmaker())
     return _simulated
+
+
+def clock_sessionmaker() -> sessionmaker[Session]:
+    """Sessions on a dedicated one-connection engine, used only to read the clock offset.
+
+    A request calls now() while it already holds a connection from the main pool. If the offset
+    refresh took a second connection from that pool, then once every pooled connection belonged
+    to a request waiting on self._lock, the refresher could never get one: all of them stalled
+    until the 30 s pool timeout and answered 500 (found by the Phase 6 load experiment, 32
+    concurrent users against the deployed pool of 5 + 5). One connection is enough because
+    refreshes are serialized by self._lock.
+    """
+    from app.core.config import get_settings
+    from app.db.session import create_app_engine, create_app_sessionmaker
+
+    engine = create_app_engine(get_settings().sqlalchemy_url, pool_size=1, max_overflow=0)
+    return create_app_sessionmaker(engine)
 
 
 def install_simulated_clock() -> SimulatedClock:

@@ -14,6 +14,7 @@ from uuid import UUID
 from app.core.clock import Clock
 from app.db.uow import UnitOfWork
 from app.modules.auth.principal import READER_ROLES, Principal, Role
+from app.modules.ledger.anchor import anchor_store_from_settings
 from app.modules.ledger.chain import VerifyResult, verify_chain
 from app.modules.ledger.checks import run_ledger_check
 from app.modules.ledger.models import LedgerCheck, LedgerEntry, VerificationTrigger
@@ -114,6 +115,7 @@ def run_verification(*, principal: Principal, uow: UnitOfWork, clock: Clock) -> 
         max_delay=notify_max_delay(),
         force=True,
         trigger=VerificationTrigger.MANUAL,
+        anchor_store=anchor_store_from_settings(),
     )
     if result is None:  # pragma: no cover - force always runs
         raise RuntimeError("a forced verification always runs")
