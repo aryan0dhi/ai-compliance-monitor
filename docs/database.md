@@ -14,6 +14,9 @@ to [spec-decisions.md](spec-decisions.md).
 | `0006` | `disposition`; `DISPOSITION` ledger entry type | REQ-08a/b, REQ-09 (B-08, B-09) |
 | `0007` | `deadline_utc` on `disposition` (backfilled) | REQ-10 (B-10, D-23) |
 | `0008` | `reminder_percent`, `reminder_deadline_utc` on `notification` | REQ-11 (B-11, D-24) |
+| `0009` | `report`; `REPORT_ASSEMBLED`, `REPORT_SUBMITTED` ledger entry types | REQ-12, REQ-08a (B-12, D-25) |
+| `0010` | `REFUSED` ledger entry type | REQ-14 (D-26) |
+| `0011` | `ledger_check`; `ledger_alert` notifications without an event | REQ-06 (Ex-5, D-27) |
 | `0012` | `record_key`; `PERSONAL_DATA_ERASED` ledger entry type; seals existing personal text | REQ-16, REQ-05 (D-28) |
 | `0013` | `event_retention_guard` trigger on `event` | REQ-05, INV-10 (#69) |
 | `0014` | `RECORD_ERASED` ledger entry type | REQ-16, contract delta A4/Δ6 (D-29) |
@@ -33,6 +36,14 @@ erDiagram
     event ||--o{ harm_field : "Art. 3(49) fields (breach only)"
     event ||--o{ disposition : "tiers, oldest first (breach only)"
     disposition ||--o| report : "Article 73 report of a serious tier"
+    report ||--o{ report_submission : "submitted as (0017)"
+    event ||--o| record_key : "personal-data key (0012)"
+    event |o--o{ ledger_entry : "audited by (event_id nullable)"
+    event |o--o{ notification : "outbox (ledger_alert has no event)"
+    notification ||--o{ notification_delivery : "one per webhook"
+    webhook ||--o{ notification_delivery : "receives"
+    monitored_system |o--o{ app_user : "system accounts only"
+    app_user ||--o{ api_key : "holds"
 
     monitored_system {
         uuid id PK
@@ -98,6 +109,7 @@ erDiagram
         timestamptz deadline_utc "null only for NOT_SERIOUS"
     }
     report {
+        uuid id UK "report_id (0017)"
         uuid event_id PK,FK
         int disposition_seq PK,FK "the disposition reported on"
         text document "JSON text served by GET .../report, never rewritten"
@@ -108,7 +120,96 @@ erDiagram
         uuid submitted_by FK "nullable, with submitted_at"
         text submission_note "nullable"
     }
+    report_submission {
+        uuid id PK
+        uuid event_id FK
+        uuid report_id FK
+        uuid submitted_by FK
+        timestamptz submitted_at
+        text submission_kind
+        text report_type
+        date expected_next_report_date "nullable"
+        text authority_reference "nullable"
+    }
+    record_key {
+        uuid event_id PK,FK
+        bytea wrapped_key "AES-GCM under the master key; null once destroyed"
+        timestamptz created_at
+        timestamptz destroyed_at "nullable, set by erasure"
+    }
+    app_user {
+        uuid id PK
+        text name
+        text role "system | viewer | reviewer | admin"
+        uuid system_id FK "system accounts only"
+        timestamptz created_at
+    }
+    api_key {
+        uuid id PK
+        uuid user_id FK
+        text key_hash UK "sha256 of the key"
+        text key_prefix
+        timestamptz created_at
+        timestamptz revoked_at "nullable"
+    }
+    ledger_entry {
+        bigint seq PK "gapless, from 1"
+        text entry_type
+        uuid event_id FK "nullable, RESTRICT"
+        uuid actor_id "no FK, D-14"
+        timestamptz at
+        jsonb payload
+        text prev_hash UK "no forks"
+        text entry_hash
+    }
+    ledger_check {
+        uuid id PK
+        timestamptz checked_at
+        boolean valid
+        bigint entries_checked
+        bigint head_seq
+        text head_hash
+        bigint first_mismatch "nullable"
+        text problem "set iff not valid"
+        boolean alerted
+        text trigger "SCHEDULED | MANUAL (0016)"
+        text head_check "MATCH | MISMATCH | NO_ANCHOR (0016)"
+    }
+    webhook {
+        uuid id PK
+        text url
+        text_array event_types
+        text secret "HMAC key"
+        uuid created_by "nullable"
+        timestamptz created_at
+        timestamptz disabled_at "nullable"
+    }
+    notification {
+        uuid id PK
+        uuid event_id FK "null only for ledger_alert"
+        text notification_type
+        jsonb payload
+        timestamptz created_at
+        timestamptz deliver_by "REQ-04"
+        timestamptz dispatched_at "nullable"
+        int reminder_percent "reminders only: 50 | 80 | 100"
+        timestamptz reminder_deadline_utc "reminders only"
+    }
+    notification_delivery {
+        uuid notification_id PK,FK
+        uuid webhook_id PK,FK
+        text status "PENDING | DELIVERED | FAILED"
+        int attempts
+        timestamptz next_attempt_at
+        timestamptz last_attempt_at "nullable"
+        timestamptz delivered_at "nullable"
+        int last_status_code "nullable"
+        text last_error "nullable"
+    }
 ```
+
+Not drawn: the single-row tables `simulated_clock`, `worker_heartbeat` and `reset_counter` (no
+relationships; see below).
 
 ## Conventions (apply to every table, including teammates')
 
@@ -266,7 +367,9 @@ One row per scheduled verification by the worker (#71, D-27). Insert-only.
 - `alerted` marks the first failure of an incident, which queued a `ledger_alert`
   (`ck_ledger_check_only_failures_alert`).
 - It lives in the same database as the ledger, so someone with full database access could rewrite
-  both. Shipping the head to an outside store is still open (D-27).
+  both. Each passing check's head is therefore also written to a file outside PostgreSQL
+  (`LEDGER_ANCHOR_PATH`, the `ledger_anchor` volume), and every check compares the chain with it
+  (D-32, `app/modules/ledger/anchor.py`).
 
 ### `record_key` (module `records`, REQ-16, migration 0012)
 One row per event that holds personal data (D-28). Never deleted.

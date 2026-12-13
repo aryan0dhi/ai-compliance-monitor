@@ -1,11 +1,12 @@
 """This service against the pod's common interface (docs/pod-interface/openapi.yaml).
 
 - The document is OpenAPI 3.1 and every operation states its phase.
-- Every Phase 3 operation it defines exists here.
+- Every operation of each phase listed in /v1/meta (3, 4 and 5) exists here.
 - Schemathesis generates requests from the POD document (not our own OpenAPI) and validates our
   responses against it, so any drift between this implementation and the agreed interface fails.
-  Phase 5 operations aren't implemented yet; /v1/test/reset needs PostgreSQL (covered by
-  tests/integration and the live contract suite).
+  Two operations are left out: the report submission (tests/test_fuzz.py covers it against our
+  schema) and /v1/test/reset, which needs PostgreSQL (covered by tests/integration and the live
+  contract suite).
 """
 
 import json
