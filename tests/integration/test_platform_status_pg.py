@@ -67,3 +67,52 @@ def test_reset_clears_runs_but_not_the_counter(make_uow, pg_sessionmaker, monkey
     with pg_sessionmaker() as s:
         status = platform_status(s, T0)
     assert status["last_verification"] is None and status["reset_count"] == 1
+
+
+def test_reset_clears_the_external_anchor_and_the_next_check_passes(
+    make_uow, pg_sessionmaker, monkeypatch, tmp_path
+):
+    """A test reset empties the ledger on purpose, so it also forgets the external anchor;
+    otherwise the next check would report the emptied chain as tampering."""
+    from app.modules.ledger import anchor as anchor_module
+    from app.modules.ledger.anchor import Anchor, FileAnchorStore
+    from app.modules.testing import service
+
+    path = tmp_path / "ledger-head.json"
+    settings = Settings(enable_test_routes=True, ledger_anchor_path=str(path))
+    monkeypatch.setattr(service, "get_settings", lambda: settings)
+    monkeypatch.setattr("app.core.config.get_settings", lambda: settings)
+    FileAnchorStore(path).write(Anchor(head_seq=9, head_hash="ab" * 32, checked_at=T0))
+    service.reset_test_environment(make_uow())
+    assert not path.exists()
+    assert anchor_module.anchor_store_from_settings().read() is None
+
+
+def test_reset_retries_a_deadlock_and_gives_up_after_three(make_uow, monkeypatch):
+    """Contract delta A6: a deadlocked reset is retried in a fresh transaction; after three
+    deadlocks it fails (500 at the route) and nothing was changed."""
+    import pytest
+    from psycopg.errors import DeadlockDetected
+    from sqlalchemy.exc import OperationalError
+
+    from app.modules.testing import service
+
+    monkeypatch.setattr(service, "get_settings", lambda: Settings(enable_test_routes=True))
+    real_reset = service._reset_once
+    calls = {"n": 0}
+
+    def flaky(uow, fail_times):
+        calls["n"] += 1
+        if calls["n"] <= fail_times:
+            raise OperationalError("TRUNCATE ...", {}, DeadlockDetected("deadlock detected"))
+        real_reset(uow)
+
+    monkeypatch.setattr(service, "_reset_once", lambda uow: flaky(uow, 2))
+    service.reset_test_environment(make_uow())
+    assert calls["n"] == 3
+
+    calls["n"] = 0
+    monkeypatch.setattr(service, "_reset_once", lambda uow: flaky(uow, 3))
+    with pytest.raises(service.ResetDeadlocked):
+        service.reset_test_environment(make_uow())
+    assert calls["n"] == 3

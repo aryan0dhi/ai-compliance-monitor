@@ -40,6 +40,10 @@ services:
       POSTGRES_DB: compliance
       # The tester's webhook receiver (below) is on the compose network.
       WEBHOOK_PRIVATE_HOSTS: tester
+      # Last verified ledger head, outside PostgreSQL (app/modules/ledger/anchor.py, REQ-06).
+      LEDGER_ANCHOR_PATH: /var/lib/compliance/anchor/ledger-head.json
+    volumes:
+      - ledger_anchor:/var/lib/compliance/anchor
     depends_on:
       db:
         condition: service_healthy
@@ -61,6 +65,9 @@ services:
       POSTGRES_USER: compliance
       POSTGRES_DB: compliance
       WEBHOOK_PRIVATE_HOSTS: tester
+      LEDGER_ANCHOR_PATH: /var/lib/compliance/anchor/ledger-head.json
+    volumes:
+      - ledger_anchor:/var/lib/compliance/anchor
     depends_on:
       api:
         condition: service_healthy
@@ -106,5 +113,7 @@ services:
 
 volumes:
   pgdata:
+  # Separate from pgdata on purpose: database-only access can't rewrite the anchor.
+  ledger_anchor:
   caddy_data:
   caddy_config:
