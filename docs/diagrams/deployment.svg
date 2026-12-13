@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="960" viewBox="0 0 1500 960" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#333"/>
+    </marker>
+    <style>
+      .t{font-size:15px;fill:#111}
+      .s{font-size:12px;fill:#333}
+      .h{font-size:18px;font-weight:bold;fill:#111}
+      .lbl{font-size:12px;fill:#222}
+      .ln{stroke:#333;stroke-width:1.6;fill:none;marker-end:url(#a)}
+      .ctr{fill:#eef4ff;stroke:#3b6fd8;stroke-width:1.4}
+      .ext{fill:#fff6e5;stroke:#c98a00;stroke-width:1.4}
+      .vol{fill:#eaf7ea;stroke:#2e8b3a;stroke-width:1.4}
+      .host{fill:#f4f4f4;stroke:#777;stroke-width:1.4}
+    </style>
+  </defs>
+  <rect width="1500" height="960" fill="#fff"/>
+  <text x="20" y="32" class="h" font-size="22">AI Compliance Monitor: deployment topology (release f3301e0, deployed 2026-12-13)</text>
+  <text x="20" y="54" class="s">https://34-57-175-31.sslip.io · test environment (APP_ENV=test, ENABLE_TEST_ROUTES=true) · source: deploy/gcp/compose.yaml, Caddyfile, deploy.sh, remote-up.sh, backup.sh</text>
+
+  <!-- Internet side -->
+  <text x="20" y="100" class="h">Internet</text>
+  <rect x="20" y="115" width="230" height="74" rx="6" class="ext"/>
+  <text x="32" y="138" class="t">API clients</text><text x="32" y="157" class="s">monitored systems, reviewers,</text><text x="32" y="174" class="s">viewers, admins (Bearer keys)</text>
+  <rect x="20" y="205" width="230" height="58" rx="6" class="ext"/>
+  <text x="32" y="228" class="t">Graders, other pods' testers</text><text x="32" y="248" class="s">/tester, /test/setup, /test/report</text>
+  <rect x="20" y="279" width="230" height="58" rx="6" class="ext"/>
+  <text x="32" y="302" class="t">Let's Encrypt (ACME)</text><text x="32" y="322" class="s">TLS certificate issue and renewal</text>
+  <rect x="20" y="430" width="230" height="74" rx="6" class="ext"/>
+  <text x="32" y="453" class="t">Webhook receivers</text><text x="32" y="472" class="s">reviewers' HTTPS endpoints</text><text x="32" y="489" class="s">(outbound from worker)</text>
+  <rect x="20" y="520" width="230" height="74" rx="6" class="ext"/>
+  <text x="32" y="543" class="t">Other pod services</text><text x="32" y="562" class="s">e.g. Team 8 on fly.dev</text><text x="32" y="579" class="s">(outbound from tester)</text>
+  <rect x="20" y="700" width="230" height="90" rx="6" class="ext"/>
+  <text x="32" y="723" class="t">Operator workstation</text><text x="32" y="742" class="s">deploy.sh: git archive of HEAD,</text><text x="32" y="759" class="s">gcloud compute scp / ssh,</text><text x="32" y="776" class="s">issue-keys.sh</text>
+
+  <!-- GCP project -->
+  <rect x="300" y="80" width="1180" height="850" rx="12" fill="#fbfbfb" stroke="#4285f4" stroke-width="2" stroke-dasharray="8,5"/>
+  <text x="315" y="105" class="h" fill="#1a56c4">Google Cloud project aireg-512020 · zone us-central1-a</text>
+  <rect x="1140" y="92" width="325" height="74" rx="6" class="vol" style="stroke-dasharray:5,4"/>
+  <text x="1152" y="114" class="t">Cloud Storage bucket (optional)</text>
+  <text x="1152" y="134" class="s">BACKUP_BUCKET in .env; off-VM copy</text><text x="1152" y="151" class="s">of dumps and the anchor file</text>
+
+  <!-- VM -->
+  <rect x="320" y="180" width="1145" height="735" rx="10" fill="#fff" stroke="#555" stroke-width="1.8"/>
+  <text x="335" y="205" class="h">VM compliance-monitor: e2-small (2 shared vCPUs, 2 GB RAM) · Debian 12 · 20 GB disk</text>
+  <text x="335" y="225" class="s">Static IP 34.57.175.31. Firewall: only TCP 80/443 reach Caddy; SSH through gcloud. Docker Engine + Compose; every service restart: unless-stopped.</text>
+
+  <!-- compose network -->
+  <rect x="340" y="240" width="830" height="520" rx="10" fill="#f8fafc" stroke="#3b6fd8" stroke-width="1.4" stroke-dasharray="6,4"/>
+  <text x="355" y="262" class="t" font-weight="bold" fill="#1a56c4">Docker Compose network (internal; only Caddy publishes ports)</text>
+
+  <rect x="360" y="285" width="200" height="140" rx="8" class="ctr"/>
+  <text x="372" y="308" class="t" font-weight="bold">caddy</text>
+  <text x="372" y="327" class="s">caddy:2.8.4-alpine</text>
+  <text x="372" y="345" class="s">ports 80, 443 published</text>
+  <text x="372" y="363" class="s">TLS, 1 MB body limit,</text>
+  <text x="372" y="381" class="s">HSTS, nosniff</text>
+  <text x="372" y="405" class="s">/tester/* → tester:8100</text>
+  <text x="372" y="420" class="s">else → api:8000</text>
+
+  <rect x="620" y="285" width="240" height="140" rx="8" class="ctr"/>
+  <text x="632" y="308" class="t" font-weight="bold">api</text>
+  <text x="632" y="327" class="s">compliance-monitor:latest</text>
+  <text x="632" y="345" class="s">uvicorn, FastAPI, 1 process, :8000</text>
+  <text x="632" y="363" class="s">migrations run at start</text>
+  <text x="632" y="381" class="s">healthcheck GET /healthz</text>
+  <text x="632" y="399" class="s">DB pool 5 + 5 overflow</text>
+  <text x="632" y="417" class="s">coverage on (D-19)</text>
+
+  <rect x="620" y="470" width="240" height="120" rx="8" class="ctr"/>
+  <text x="632" y="493" class="t" font-weight="bold">worker</text>
+  <text x="632" y="512" class="s">compliance-monitor:latest</text>
+  <text x="632" y="530" class="s">python -m app.worker</text>
+  <text x="632" y="548" class="s">gaps, reminders, erasure,</text>
+  <text x="632" y="566" class="s">ledger check, webhook dispatch</text>
+  <text x="632" y="584" class="s">starts after api is healthy</text>
+
+  <rect x="360" y="470" width="200" height="120" rx="8" class="ctr"/>
+  <text x="372" y="493" class="t" font-weight="bold">tester</text>
+  <text x="372" y="512" class="s">compliance-monitor-tester</text>
+  <text x="372" y="530" class="s">uvicorn tester.main :8100</text>
+  <text x="372" y="548" class="s">webhook receiver :8099</text>
+  <text x="372" y="566" class="s">runs tests/contract</text>
+  <text x="372" y="584" class="s">(dev image, pytest)</text>
+
+  <rect x="920" y="285" width="230" height="140" rx="8" class="ctr"/>
+  <text x="932" y="308" class="t" font-weight="bold">db</text>
+  <text x="932" y="327" class="s">postgres:16-alpine, :5432</text>
+  <text x="932" y="345" class="s">not published outside</text>
+  <text x="932" y="363" class="s">max_connections 100</text>
+  <text x="932" y="381" class="s">healthcheck pg_isready</text>
+
+  <!-- volumes -->
+  <rect x="920" y="470" width="230" height="56" rx="6" class="vol"/>
+  <text x="932" y="492" class="t">volume pgdata</text><text x="932" y="512" class="s">database files</text>
+  <rect x="920" y="540" width="230" height="70" rx="6" class="vol"/>
+  <text x="932" y="562" class="t">volume ledger_anchor</text><text x="932" y="581" class="s">ledger-head.json (D-32),</text><text x="932" y="598" class="s">mounted in api and worker only</text>
+  <rect x="360" y="640" width="200" height="56" rx="6" class="vol"/>
+  <text x="372" y="662" class="t">caddy_data, caddy_config</text><text x="372" y="682" class="s">certificates, Caddy state</text>
+
+  <!-- internal links -->
+  <path d="M560,340 L618,340" class="ln"/>
+  <path d="M460,425 L460,468" class="ln"/>
+  <path d="M860,330 L918,330" class="ln"/><text x="866" y="322" class="lbl">SQL</text>
+  <path d="M860,520 C890,520 890,400 918,395" class="ln"/><text x="866" y="455" class="lbl">SQL</text>
+  <path d="M1035,425 L1035,468" class="ln"/>
+  <path d="M780,425 C820,470 880,560 918,570" class="ln"/>
+  <path d="M860,570 C885,580 900,585 918,585" class="ln"/>
+  <path d="M560,500 C590,470 590,360 618,360" class="ln" stroke-dasharray="5,4"/><text x="568" y="455" class="lbl">self-test</text>
+  <path d="M618,550 C590,560 590,560 562,555" class="ln" stroke-dasharray="5,4"/><text x="566" y="575" class="lbl">webhooks</text>
+  <path d="M360,400 H350 V668 H358" class="ln"/>
+
+  <!-- host-level -->
+  <rect x="1190" y="240" width="260" height="140" rx="8" class="host"/>
+  <text x="1202" y="263" class="t" font-weight="bold">Host: /etc/cron.d</text>
+  <text x="1202" y="283" class="s">compliance-backup (daily)</text>
+  <text x="1202" y="301" class="s">→ deploy/gcp/backup.sh:</text>
+  <text x="1202" y="319" class="s">pg_dump through docker exec,</text>
+  <text x="1202" y="337" class="s">copy of the anchor file,</text>
+  <text x="1202" y="355" class="s">keep 7 days</text>
+  <rect x="1190" y="400" width="260" height="70" rx="6" class="vol"/>
+  <text x="1202" y="422" class="t">/var/backups/compliance</text><text x="1202" y="441" class="s">local dumps (same VM)</text><text x="1202" y="458" class="s">log: /var/log/compliance-backup.log</text>
+  <rect x="1190" y="490" width="260" height="90" rx="6" class="host"/>
+  <text x="1202" y="512" class="t">/opt/compliance-monitor</text><text x="1202" y="531" class="s">deploy/gcp/.env (chmod 600):</text><text x="1202" y="548" class="s">DB password, tester keys,</text><text x="1202" y="565" class="s">RECORD_KEY_MASTER_KEY</text>
+  <path d="M1320,380 L1320,398" class="ln"/>
+  <path d="M1190,300 C1170,300 1170,330 1152,340" class="ln"/><text x="1158" y="292" class="lbl">dump</text>
+  <path d="M1400,240 C1400,200 1380,180 1380,168" class="ln" stroke-dasharray="5,4"/><text x="1395" y="232" class="lbl" text-anchor="end">gcloud storage cp</text>
+
+  <!-- outside to inside -->
+  <path d="M250,152 C300,152 320,300 358,315" class="ln"/>
+  <path d="M250,234 C300,234 320,330 358,335" class="ln"/>
+  <path d="M250,308 C300,308 320,360 358,360" class="ln" marker-start="url(#a)"/>
+  <text x="256" y="428" class="lbl">HTTPS 443</text><text x="256" y="443" class="lbl">(80 → redirect)</text>
+  <path d="M740,590 V620 H300 V467 H252" class="ln"/><text x="580" y="637" class="lbl">signed webhook POST (HMAC)</text>
+  <path d="M358,540 C320,545 290,555 252,557" class="ln"/><text x="258" y="608" class="lbl">HTTPS /v1</text>
+  <path d="M250,745 H330 V800 H1320 V582" class="ln"/><text x="420" y="792" class="lbl">deploy: scp source archive + ssh remote-up.sh (rebuild images with GIT_SHA, compose up -d, wait for /healthz, install backup cron)</text>
+
+  <!-- legend -->
+  <rect x="320" y="850" width="1145" height="58" rx="6" fill="#fafafa" stroke="#ccc"/>
+  <rect x="335" y="866" width="26" height="16" class="ctr"/><text x="370" y="879" class="s">container</text>
+  <rect x="460" y="866" width="26" height="16" class="vol"/><text x="495" y="879" class="s">volume or storage</text>
+  <rect x="630" y="866" width="26" height="16" class="host"/><text x="665" y="879" class="s">VM host file or job</text>
+  <rect x="810" y="866" width="26" height="16" class="ext"/><text x="845" y="879" class="s">outside the VM</text>
+  <line x1="960" y1="874" x2="1010" y2="874" class="ln" stroke-dasharray="5,4"/><text x="1020" y="879" class="s">test-only or optional flow</text>
+  <text x="335" y="900" class="s">No managed services: no load balancer, no Cloud SQL, no second VM. One region, one zone (no high availability).</text>
+</svg>

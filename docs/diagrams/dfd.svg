@@ -1,0 +1,238 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1980" height="1060" viewBox="0 0 1980 1060" font-family="Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d0342c"/></marker>
+</defs>
+<rect width="1980" height="1060" fill="#fff"/>
+<text x="20" y="32" font-size="22" font-weight="bold" fill="#111" text-anchor="start">AI Compliance Monitor: data-flow diagram with trust boundaries (release f3301e0, deployed test environment)</text>
+<text x="20" y="54" font-size="13" font-weight="normal" fill="#333" text-anchor="start">DeMarco notation: rectangles = external entities, circles = processes, open boxes = data stores, red dashed = trust boundaries. Flows F1–F20 are listed on the right.</text>
+<rect x="290" y="80" width="1060" height="960" rx="10" fill="none" stroke="#d0342c" stroke-width="2" stroke-dasharray="10,6"/>
+<text x="300" y="100" font-size="13" font-weight="bold" fill="#d0342c" text-anchor="start">TB1  Internet ↔ VM: only Caddy on TCP 80/443 is reachable (GCP firewall); TLS ends here</text>
+<rect x="500" y="120" width="830" height="610" rx="10" fill="none" stroke="#d0342c" stroke-width="2" stroke-dasharray="10,6"/>
+<text x="510" y="140" font-size="13" font-weight="bold" fill="#d0342c" text-anchor="start">TB2  Docker Compose network: plain HTTP and SQL between containers (no TLS); PostgreSQL needs its password</text>
+<rect x="860" y="395" width="340" height="110" rx="10" fill="none" stroke="#d0342c" stroke-width="2" stroke-dasharray="10,6"/>
+<text x="868" y="413" font-size="13" font-weight="bold" fill="#d0342c" text-anchor="start">TB3  anchor volume (not reachable through SQL)</text>
+<rect x="310" y="750" width="1020" height="270" rx="10" fill="none" stroke="#d0342c" stroke-width="2" stroke-dasharray="10,6"/>
+<text x="320" y="770" font-size="13" font-weight="bold" fill="#d0342c" text-anchor="start">TB4  VM host: root, SSH via gcloud IAM, cron, secrets</text>
+<rect x="20" y="110" width="230" height="60" fill="#fff6e5" stroke="#9a6a00" stroke-width="2.2"/>
+<text x="30" y="131" font-size="14" font-weight="bold" fill="#111" text-anchor="start">E1 Monitored AI system</text>
+<text x="30" y="149" font-size="12" font-weight="normal" fill="#333" text-anchor="start">system key, own system_id only</text>
+<rect x="20" y="190" width="230" height="60" fill="#fff6e5" stroke="#9a6a00" stroke-width="2.2"/>
+<text x="30" y="211" font-size="14" font-weight="bold" fill="#111" text-anchor="start">E2 Reviewer</text>
+<text x="30" y="229" font-size="12" font-weight="normal" fill="#333" text-anchor="start">reviewer key</text>
+<rect x="20" y="270" width="230" height="60" fill="#fff6e5" stroke="#9a6a00" stroke-width="2.2"/>
+<text x="30" y="291" font-size="14" font-weight="bold" fill="#111" text-anchor="start">E3 Viewer / auditor</text>
+<text x="30" y="309" font-size="12" font-weight="normal" fill="#333" text-anchor="start">viewer key</text>
+<rect x="20" y="350" width="230" height="60" fill="#fff6e5" stroke="#9a6a00" stroke-width="2.2"/>
+<text x="30" y="371" font-size="14" font-weight="bold" fill="#111" text-anchor="start">E4 Admin</text>
+<text x="30" y="389" font-size="12" font-weight="normal" fill="#333" text-anchor="start">admin key</text>
+<rect x="20" y="430" width="230" height="76" fill="#fff6e5" stroke="#9a6a00" stroke-width="2.2"/>
+<text x="30" y="451" font-size="14" font-weight="bold" fill="#111" text-anchor="start">E5 Grader / other pod</text>
+<text x="30" y="469" font-size="12" font-weight="normal" fill="#333" text-anchor="start">tester routes and /test/*:</text>
+<text x="30" y="485" font-size="12" font-weight="normal" fill="#333" text-anchor="start">no key required</text>
+<rect x="20" y="530" width="230" height="60" fill="#fff6e5" stroke="#9a6a00" stroke-width="2.2"/>
+<text x="30" y="551" font-size="14" font-weight="bold" fill="#111" text-anchor="start">E6 Let's Encrypt</text>
+<text x="30" y="569" font-size="12" font-weight="normal" fill="#333" text-anchor="start">ACME certificate authority</text>
+<rect x="20" y="880" width="230" height="76" fill="#fff6e5" stroke="#9a6a00" stroke-width="2.2"/>
+<text x="30" y="901" font-size="14" font-weight="bold" fill="#111" text-anchor="start">E9 Operator</text>
+<text x="30" y="919" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Google account with</text>
+<text x="30" y="935" font-size="12" font-weight="normal" fill="#333" text-anchor="start">project access</text>
+<rect x="1390" y="320" width="230" height="76" fill="#fff6e5" stroke="#9a6a00" stroke-width="2.2"/>
+<text x="1400" y="341" font-size="14" font-weight="bold" fill="#111" text-anchor="start">E7 Webhook receiver</text>
+<text x="1400" y="359" font-size="12" font-weight="normal" fill="#333" text-anchor="start">reviewer-registered HTTPS URL</text>
+<text x="1400" y="375" font-size="12" font-weight="normal" fill="#333" text-anchor="start">(verifies HMAC)</text>
+<rect x="1390" y="500" width="230" height="60" fill="#fff6e5" stroke="#9a6a00" stroke-width="2.2"/>
+<text x="1400" y="521" font-size="14" font-weight="bold" fill="#111" text-anchor="start">E8 Other pod's service</text>
+<text x="1400" y="539" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Team 8 /v1 API</text>
+<rect x="1370" y="880" width="255" height="66" fill="#eaf7ea" stroke="none"/>
+<path d="M1625,880 H1370 V946 H1625" fill="none" stroke="#2e8b3a" stroke-width="2"/>
+<line x1="1414" y1="880" x2="1414" y2="946" stroke="#2e8b3a" stroke-width="1.5"/>
+<text x="1392" y="918.0" font-size="13" font-weight="bold" fill="#2e8b3a" text-anchor="middle">D5</text>
+<text x="1424" y="900" font-size="14" font-weight="bold" fill="#111" text-anchor="start">Cloud Storage bucket</text>
+<text x="1424" y="917" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">optional (BACKUP_BUCKET),</text>
+<text x="1424" y="932" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">GCP IAM protected</text>
+<circle cx="400" cy="330" r="72" fill="#eef4ff" stroke="#3b6fd8" stroke-width="2"/>
+<text x="400" y="310.0" font-size="12" font-weight="bold" fill="#1a56c4" text-anchor="middle">P1</text>
+<text x="400" y="328.0" font-size="14" font-weight="bold" fill="#111" text-anchor="middle">Caddy</text>
+<text x="400" y="345.0" font-size="11.5" font-weight="normal" fill="#333" text-anchor="middle">TLS, 1 MB limit,</text>
+<text x="400" y="360.0" font-size="11.5" font-weight="normal" fill="#333" text-anchor="middle">routing</text>
+<circle cx="650" cy="300" r="92" fill="#eef4ff" stroke="#3b6fd8" stroke-width="2"/>
+<text x="650" y="272.5" font-size="12" font-weight="bold" fill="#1a56c4" text-anchor="middle">P2</text>
+<text x="650" y="290.5" font-size="14" font-weight="bold" fill="#111" text-anchor="middle">API (FastAPI)</text>
+<text x="650" y="307.5" font-size="11.5" font-weight="normal" fill="#333" text-anchor="middle">key → role → scope,</text>
+<text x="650" y="322.5" font-size="11.5" font-weight="normal" fill="#333" text-anchor="middle">validation, unit of work,</text>
+<text x="650" y="337.5" font-size="11.5" font-weight="normal" fill="#333" text-anchor="middle">ledger append, sealing</text>
+<circle cx="650" cy="590" r="82" fill="#eef4ff" stroke="#3b6fd8" stroke-width="2"/>
+<text x="650" y="562.5" font-size="12" font-weight="bold" fill="#1a56c4" text-anchor="middle">P3</text>
+<text x="650" y="580.5" font-size="14" font-weight="bold" fill="#111" text-anchor="middle">Worker</text>
+<text x="650" y="597.5" font-size="11.5" font-weight="normal" fill="#333" text-anchor="middle">gaps, reminders, erasure,</text>
+<text x="650" y="612.5" font-size="11.5" font-weight="normal" fill="#333" text-anchor="middle">ledger check, dispatch</text>
+<text x="650" y="627.5" font-size="11.5" font-weight="normal" fill="#333" text-anchor="middle">(SSRF guard, HMAC)</text>
+<circle cx="1060" cy="615" r="72" fill="#eef4ff" stroke="#3b6fd8" stroke-width="2"/>
+<text x="1060" y="595.0" font-size="12" font-weight="bold" fill="#1a56c4" text-anchor="middle">P4</text>
+<text x="1060" y="613.0" font-size="14" font-weight="bold" fill="#111" text-anchor="middle">Tester</text>
+<text x="1060" y="630.0" font-size="11.5" font-weight="normal" fill="#333" text-anchor="middle">contract suite,</text>
+<text x="1060" y="645.0" font-size="11.5" font-weight="normal" fill="#333" text-anchor="middle">receiver :8099</text>
+<circle cx="470" cy="900" r="62" fill="#eef4ff" stroke="#3b6fd8" stroke-width="2"/>
+<text x="470" y="887.5" font-size="12" font-weight="bold" fill="#1a56c4" text-anchor="middle">P5</text>
+<text x="470" y="905.5" font-size="14" font-weight="bold" fill="#111" text-anchor="middle">Backup job</text>
+<text x="470" y="922.5" font-size="11.5" font-weight="normal" fill="#333" text-anchor="middle">cron, backup.sh</text>
+<rect x="880" y="190" width="300" height="112" fill="#eaf7ea" stroke="none"/>
+<path d="M1180,190 H880 V302 H1180" fill="none" stroke="#2e8b3a" stroke-width="2"/>
+<line x1="924" y1="190" x2="924" y2="302" stroke="#2e8b3a" stroke-width="1.5"/>
+<text x="902" y="251.0" font-size="13" font-weight="bold" fill="#2e8b3a" text-anchor="middle">D1</text>
+<text x="934" y="210" font-size="14" font-weight="bold" fill="#111" text-anchor="start">PostgreSQL 16</text>
+<text x="934" y="227" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">metrics, events, dispositions, reports,</text>
+<text x="934" y="242" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">ledger chain + checks, outbox,</text>
+<text x="934" y="257" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">API key SHA-256 hashes, webhook secrets,</text>
+<text x="934" y="272" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">personal text sealed (AES-256-GCM)</text>
+<text x="934" y="287" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">+ per-event keys</text>
+<rect x="880" y="430" width="300" height="56" fill="#eaf7ea" stroke="none"/>
+<path d="M1180,430 H880 V486 H1180" fill="none" stroke="#2e8b3a" stroke-width="2"/>
+<line x1="924" y1="430" x2="924" y2="486" stroke="#2e8b3a" stroke-width="1.5"/>
+<text x="902" y="463.0" font-size="13" font-weight="bold" fill="#2e8b3a" text-anchor="middle">D2</text>
+<text x="934" y="450" font-size="14" font-weight="bold" fill="#111" text-anchor="start">Ledger anchor file</text>
+<text x="934" y="467" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">last verified head (seq, hash), D-32</text>
+<rect x="700" y="800" width="300" height="66" fill="#eaf7ea" stroke="none"/>
+<path d="M1000,800 H700 V866 H1000" fill="none" stroke="#2e8b3a" stroke-width="2"/>
+<line x1="744" y1="800" x2="744" y2="866" stroke="#2e8b3a" stroke-width="1.5"/>
+<text x="722" y="838.0" font-size="13" font-weight="bold" fill="#2e8b3a" text-anchor="middle">D3</text>
+<text x="754" y="820" font-size="14" font-weight="bold" fill="#111" text-anchor="start">deploy/gcp/.env (chmod 600)</text>
+<text x="754" y="837" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">DB password, RECORD_KEY_MASTER_KEY,</text>
+<text x="754" y="852" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">tester's keys for other pods</text>
+<rect x="700" y="920" width="300" height="66" fill="#eaf7ea" stroke="none"/>
+<path d="M1000,920 H700 V986 H1000" fill="none" stroke="#2e8b3a" stroke-width="2"/>
+<line x1="744" y1="920" x2="744" y2="986" stroke="#2e8b3a" stroke-width="1.5"/>
+<text x="722" y="958.0" font-size="13" font-weight="bold" fill="#2e8b3a" text-anchor="middle">D4</text>
+<text x="754" y="940" font-size="14" font-weight="bold" fill="#111" text-anchor="start">/var/backups/compliance</text>
+<text x="754" y="957" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">daily pg_dump + anchor copy,</text>
+<text x="754" y="972" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">kept 7 days, same disk</text>
+<path d="M177,170 L341,288" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="247" y="219" width="25" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="259" y="233" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F1</text>
+<path d="M207,250 L334,302" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="258" y="266" width="25" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="270" y="280" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F2</text>
+<path d="M250,313 L328,322" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="277" y="307" width="25" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="289" y="321" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F3</text>
+<path d="M250,358 L329,343" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="277" y="341" width="25" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="290" y="355" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F4</text>
+<path d="M208,430 L336,363" fill="none" stroke="#d0342c" stroke-width="1.8" marker-end="url(#ar)"/>
+<rect x="260" y="387" width="25" height="18" rx="4" fill="#fff" stroke="#d0342c"/>
+<text x="272" y="401" font-size="12" font-weight="bold" fill="#d0342c" text-anchor="middle">F5</text>
+<path d="M170,530 L346,377" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="245" y="444" width="25" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="258" y="458" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F6</text>
+<path d="M471,321 L559,311" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="503" y="306" width="25" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="515" y="320" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F7</text>
+<path d="M400,402 L400,712 L1060,712 L1060,687" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="748" y="702" width="25" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="760" y="716" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F8</text>
+<path d="M741,287 L880,267" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="798" y="267" width="25" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="811" y="281" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F9</text>
+<path d="M731,576 L820,560 L840,340 L917,302" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="804" y="460" width="33" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="820" y="474" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F10</text>
+<path d="M715,365 L760,410 L880,431" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="768" y="415" width="33" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="785" y="429" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F11</text>
+<path d="M727,563 L949,486" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="822" y="515" width="33" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="838" y="529" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F12</text>
+<path d="M694,659 L720,700 L1300,700 L1300,358 L1390,358" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="1284" y="440" width="33" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="1300" y="454" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F13</text>
+<path d="M1131,601 L1390,552" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="1244" y="567" width="33" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="1260" y="581" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F14</text>
+<path d="M1128,590 L1210,560 L1210,160 L720,160 L691,218" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="984" y="150" width="33" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="1000" y="164" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F15</text>
+<path d="M700,806 L560,780 L560,380 L581,361" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="528" y="550" width="33" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="545" y="564" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F16</text>
+<path d="M1180,249 L1240,250 L1240,740 L520,740 L488,841" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="1224" y="640" width="33" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="1240" y="654" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F17</text>
+<path d="M531,909 L700,932" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="599" y="910" width="33" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="616" y="924" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F18</text>
+<path d="M470,962 L470,1010 L1300,1010 L1430,946" fill="none" stroke="#333" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="984" y="1000" width="33" height="18" rx="4" fill="#fff" stroke="#333"/>
+<text x="1000" y="1014" font-size="12" font-weight="bold" fill="#333" text-anchor="middle">F19</text>
+<path d="M250,918 L320,918 L408,907" fill="none" stroke="#d0342c" stroke-width="1.8" marker-end="url(#ar)"/>
+<rect x="284" y="908" width="33" height="18" rx="4" fill="#fff" stroke="#d0342c"/>
+<text x="300" y="922" font-size="12" font-weight="bold" fill="#d0342c" text-anchor="middle">F20</text>
+<rect x="1650" y="86" width="320" height="859" fill="#fafafa" stroke="#ccc"/>
+<text x="1660" y="106" font-size="16" font-weight="bold" fill="#111" text-anchor="start">Data flows</text>
+<text x="1660" y="130" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F1</text>
+<text x="1698" y="130" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Metric samples (POST /v1/metrics)</text>
+<text x="1698" y="145" font-size="12" font-weight="normal" fill="#333" text-anchor="start">with system key</text>
+<text x="1660" y="166" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F2</text>
+<text x="1698" y="166" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Harm fields, dispositions, reports,</text>
+<text x="1698" y="181" font-size="12" font-weight="normal" fill="#333" text-anchor="start">submission (reviewer key)</text>
+<text x="1660" y="202" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F3</text>
+<text x="1698" y="202" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Event reads, audit trail, ledger</text>
+<text x="1698" y="217" font-size="12" font-weight="normal" fill="#333" text-anchor="start">export / verify (viewer key)</text>
+<text x="1660" y="238" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F4</text>
+<text x="1698" y="238" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Webhook registration,</text>
+<text x="1698" y="253" font-size="12" font-weight="normal" fill="#333" text-anchor="start">/v1/test/reset, clock (admin key)</text>
+<text x="1660" y="274" font-size="12.5" font-weight="bold" fill="#d0342c" text-anchor="start">F5</text>
+<text x="1698" y="274" font-size="12" font-weight="normal" fill="#d0342c" text-anchor="start">/tester/*, POST /test/setup (resets</text>
+<text x="1698" y="289" font-size="12" font-weight="normal" fill="#d0342c" text-anchor="start">DB), GET /test/report: NO KEY</text>
+<text x="1660" y="310" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F6</text>
+<text x="1698" y="310" font-size="12" font-weight="normal" fill="#333" text-anchor="start">ACME challenge and certificate (HTTP</text>
+<text x="1698" y="325" font-size="12" font-weight="normal" fill="#333" text-anchor="start">80 / TLS-ALPN)</text>
+<text x="1660" y="346" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F7</text>
+<text x="1698" y="346" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Proxied HTTP request / response,</text>
+<text x="1698" y="361" font-size="12" font-weight="normal" fill="#333" text-anchor="start">api:8000 (plain HTTP)</text>
+<text x="1660" y="382" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F8</text>
+<text x="1698" y="382" font-size="12" font-weight="normal" fill="#333" text-anchor="start">/tester/* proxied to tester:8100</text>
+<text x="1698" y="397" font-size="12" font-weight="normal" fill="#333" text-anchor="start">(prefix stripped)</text>
+<text x="1660" y="418" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F9</text>
+<text x="1698" y="418" font-size="12" font-weight="normal" fill="#333" text-anchor="start">SQL: state change + ledger entry in</text>
+<text x="1698" y="433" font-size="12" font-weight="normal" fill="#333" text-anchor="start">one transaction; VIEW/REFUSED</text>
+<text x="1698" y="448" font-size="12" font-weight="normal" fill="#333" text-anchor="start">entries</text>
+<text x="1660" y="469" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F10</text>
+<text x="1698" y="469" font-size="12" font-weight="normal" fill="#333" text-anchor="start">SQL: sweeps, outbox, erasure (key</text>
+<text x="1698" y="484" font-size="12" font-weight="normal" fill="#333" text-anchor="start">delete), ledger_check rows</text>
+<text x="1660" y="505" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F11</text>
+<text x="1698" y="505" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Anchor read/compare and atomic write</text>
+<text x="1698" y="520" font-size="12" font-weight="normal" fill="#333" text-anchor="start">(manual verification run)</text>
+<text x="1660" y="541" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F12</text>
+<text x="1698" y="541" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Anchor compare and write (scheduled</text>
+<text x="1698" y="556" font-size="12" font-weight="normal" fill="#333" text-anchor="start">daily check)</text>
+<text x="1660" y="577" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F13</text>
+<text x="1698" y="577" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Signed webhook POST</text>
+<text x="1698" y="592" font-size="12" font-weight="normal" fill="#333" text-anchor="start">(X-Signature-SHA256), 5 s timeout,</text>
+<text x="1698" y="607" font-size="12" font-weight="normal" fill="#333" text-anchor="start">private IPs refused</text>
+<text x="1660" y="628" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F14</text>
+<text x="1698" y="628" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Contract tests over HTTPS with the</text>
+<text x="1698" y="643" font-size="12" font-weight="normal" fill="#333" text-anchor="start">other pod's keys (from D3)</text>
+<text x="1660" y="664" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F15</text>
+<text x="1698" y="664" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Self-test calls http://api:8000; our</text>
+<text x="1698" y="679" font-size="12" font-weight="normal" fill="#333" text-anchor="start">webhooks to tester:8099</text>
+<text x="1660" y="700" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F16</text>
+<text x="1698" y="700" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Secrets read as environment</text>
+<text x="1698" y="715" font-size="12" font-weight="normal" fill="#333" text-anchor="start">variables at container start</text>
+<text x="1660" y="736" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F17</text>
+<text x="1698" y="736" font-size="12" font-weight="normal" fill="#333" text-anchor="start">pg_dump through docker exec (whole</text>
+<text x="1698" y="751" font-size="12" font-weight="normal" fill="#333" text-anchor="start">database, sealed data stays sealed)</text>
+<text x="1660" y="772" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F18</text>
+<text x="1698" y="772" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Dump and anchor copy written to</text>
+<text x="1698" y="787" font-size="12" font-weight="normal" fill="#333" text-anchor="start">local disk</text>
+<text x="1660" y="808" font-size="12.5" font-weight="bold" fill="#111" text-anchor="start">F19</text>
+<text x="1698" y="808" font-size="12" font-weight="normal" fill="#333" text-anchor="start">Optional off-VM copy: gcloud storage</text>
+<text x="1698" y="823" font-size="12" font-weight="normal" fill="#333" text-anchor="start">cp</text>
+<text x="1660" y="844" font-size="12.5" font-weight="bold" fill="#d0342c" text-anchor="start">F20</text>
+<text x="1698" y="844" font-size="12" font-weight="normal" fill="#d0342c" text-anchor="start">SSH: deploy.sh, edit .env,</text>
+<text x="1698" y="859" font-size="12" font-weight="normal" fill="#d0342c" text-anchor="start">issue-keys.sh, docker exec (root on</text>
+<text x="1698" y="874" font-size="12" font-weight="normal" fill="#d0342c" text-anchor="start">the VM)</text>
+<text x="1660" y="903" font-size="12" font-weight="bold" fill="#d0342c" text-anchor="start">Red: flows across a trust boundary</text>
+<text x="1660" y="918" font-size="12" font-weight="bold" fill="#d0342c" text-anchor="start">with weak or no authentication</text>
+<text x="1660" y="933" font-size="12" font-weight="bold" fill="#d0342c" text-anchor="start">(threats in Q9.1).</text>
+</svg>
