@@ -1,4 +1,9 @@
 import os
+
+# docker-compose.yml sets this on the api container, where `docker compose exec api pytest` runs.
+# It is for the uvicorn process only (app/_startup_coverage.py); pytest must not record startup.
+os.environ.pop("TEST_COVERAGE_AT_STARTUP", None)
+
 from datetime import UTC, datetime
 
 import pytest

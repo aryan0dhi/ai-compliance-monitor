@@ -48,3 +48,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 app = create_app()
+
+# The app is built and no request has been served: stop recording startup lines (D-19).
+from app._startup_coverage import finish as _finish_startup_coverage  # noqa: E402
+
+_finish_startup_coverage()

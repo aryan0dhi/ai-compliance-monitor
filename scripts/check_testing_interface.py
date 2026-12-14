@@ -15,6 +15,7 @@ Standard library only. Usage:
     python scripts/check_testing_interface.py --tester http://localhost:8100 \
         --system http://localhost:8000 --target-url http://api:8000 \
         --save report.json [--expect-all-pass] [--expect-code-coverage]
+        [--min-code-coverage PERCENT]
 """
 
 import argparse
@@ -135,6 +136,12 @@ def main() -> int:
     ap.add_argument(
         "--expect-code-coverage", action="store_true", help="code coverage must be measured"
     )
+    ap.add_argument(
+        "--min-code-coverage",
+        type=float,
+        default=0.0,
+        help="with --expect-code-coverage: the lowest acceptable covered/total, in percent",
+    )
     ap.add_argument("--run-timeout", type=float, default=1800)
     args = ap.parse_args()
     tester, system = args.tester.rstrip("/"), args.system.rstrip("/")
@@ -183,6 +190,12 @@ def main() -> int:
                 code["covered"] is not None and code["covered"] > 0,
                 f"code coverage measured ({code['covered']}/{code['total']}: {code['basis']})",
             )
+            if code["covered"] and code["total"]:
+                pct = 100 * code["covered"] / code["total"]
+                check.expect(
+                    pct >= args.min_code_coverage,
+                    f"code coverage {pct:.1f}% >= {args.min_code_coverage:g}%",
+                )
 
     # 4. A second run of the same session.
     status, body = call("POST", f"{tester}/test/run", {"session_id": session_id})

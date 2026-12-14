@@ -42,6 +42,9 @@ services:
       WEBHOOK_PRIVATE_HOSTS: tester
       # Last verified ledger head, outside PostgreSQL (app/modules/ledger/anchor.py, REQ-06).
       LEDGER_ANCHOR_PATH: /var/lib/compliance/anchor/ledger-head.json
+      # Count the lines run while the API starts in GET /test/report's code coverage (D-19,
+      # app/_startup_coverage.py). API only: the worker and tester don't set it.
+      TEST_COVERAGE_AT_STARTUP: "1"
     volumes:
       - ledger_anchor:/var/lib/compliance/anchor
     depends_on:

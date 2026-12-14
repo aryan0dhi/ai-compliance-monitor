@@ -450,7 +450,7 @@ jobs:
             --tester http://localhost:8100 --system http://localhost:8000 \
             --target-url http://api:8000 \
             --save testing-interface-report/tester-report.json \
-            --expect-all-pass --expect-code-coverage
+            --expect-all-pass --expect-code-coverage --min-code-coverage 50
 
       - name: Upload testing-interface report
         if: steps.detect.outputs.run == 'true' && !cancelled()
