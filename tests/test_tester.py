@@ -533,6 +533,17 @@ def test_targets_file_overrides_the_self_defaults(monkeypatch, tmp_path):
     assert out["CONTRACT_WEBHOOKS"] == "off" and out["CONTRACT_SYSTEM_KEY"] == "k"
 
 
+@pytest.mark.parametrize(
+    "asked", ["https://other.example", "https://other.example/", "HTTPS://Other.Example"]
+)
+def test_targets_file_ignores_trailing_slash_and_case(monkeypatch, tmp_path, asked):
+    targets = tmp_path / "targets.json"
+    targets.write_text(json.dumps({"https://other.example/": {"CONTRACT_SYSTEM_KEY": "k"}}))
+    monkeypatch.delenv("TESTER_SELF_URLS", raising=False)
+    monkeypatch.setenv("TESTER_TARGETS_FILE", str(targets))
+    assert tester_main.target_overrides(asked) == {"CONTRACT_SYSTEM_KEY": "k"}
+
+
 # --- Phase 5 coverage (testing interface "Coverage fields"; D-31) --------------------------------
 
 

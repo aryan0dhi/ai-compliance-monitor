@@ -129,7 +129,11 @@ def target_overrides(target_url: str) -> dict[str, str]:
     path = os.environ.get("TESTER_TARGETS_FILE")
     if path:
         targets = json.loads(Path(path).read_text(encoding="utf-8"))
-        out.update({k: str(v) for k, v in targets.get(target_url, {}).items()})
+        # Same matching as TESTER_SELF_URLS: a trailing slash or letter case doesn't matter.
+        wanted = target_url.rstrip("/").lower()
+        for url, values in targets.items():
+            if url.rstrip("/").lower() == wanted:
+                out.update({k: str(v) for k, v in values.items()})
     return out
 
 

@@ -215,6 +215,9 @@ error body is `{message, source}`.
 `CONTRACT_ADMIN_KEY`, `CONTRACT_RESUME_RANKER_KEY` and `CONTRACT_REVIEWER_KEY` (and the other `CONTRACT_*` settings from section 2) apply to every target.
 Per-target values go in a JSON file named by `TESTER_TARGETS_FILE`:
 `{"https://their-system.example": {"CONTRACT_SYSTEM_KEY": "...", "CONTRACT_SYSTEM_ID": "..."}}`.
+The URL matches `target_url` ignoring a trailing slash and letter case. On the test deployment
+the file is `/etc/compliance-monitor/tester-targets.json` on the VM
+([deployment-gcp.md](deployment-gcp.md#tester-service)).
 Keys are never part of a URL or the registry.
 
 **Limits.** Sessions and reports are kept in memory until the tester stops. Each run is its own
