@@ -38,6 +38,17 @@ if ! sudo grep -q '^RECORD_KEY_MASTER_KEY=' "$ENV_FILE"; then
 fi
 sudo chmod 600 "$ENV_FILE"
 
+# Other teams' keys for the tester, one entry per target URL (cross-team-testing.md §2a). Kept
+# outside $APP so releases don't delete it, and created before compose starts: a missing bind
+# source would be created as a directory. Readable only by root and the tester (uid 1000).
+TARGETS_FILE=/etc/compliance-monitor/tester-targets.json
+sudo mkdir -p "$(dirname "$TARGETS_FILE")"
+if ! sudo test -f "$TARGETS_FILE"; then
+    echo '{}' | sudo tee "$TARGETS_FILE" >/dev/null
+fi
+sudo chown 1000:1000 "$TARGETS_FILE"
+sudo chmod 600 "$TARGETS_FILE"
+
 cd "$APP/deploy/gcp"
 # GIT_SHA (from deploy.sh) is baked into the images and shown on GET /v1/meta (#45).
 sudo env GIT_SHA="${GIT_SHA:-unknown}" docker compose up -d --build --remove-orphans

@@ -75,10 +75,12 @@ services:
 
   # Tester service of the course testing interface, served at https://SITE_ADDRESS/tester. It
   # runs the contract suite, so it needs a dev image (pytest). Keys for the target's /v1 API:
-  # CONTRACT_SYSTEM_KEY / CONTRACT_VIEWER_KEY / CONTRACT_ADMIN_KEY / CONTRACT_RESUME_RANKER_KEY in
-  # .env (issue-keys.sh), or
-  # per target in TESTER_TARGETS_FILE. Webhook checks are off for other teams' systems, which
-  # can't reach this container, and on for our own, which delivers to tester:8099 (section 2a).
+  # CONTRACT_SYSTEM_KEY / CONTRACT_VIEWER_KEY / CONTRACT_ADMIN_KEY / CONTRACT_REVIEWER_KEY /
+  # CONTRACT_RESUME_RANKER_KEY in .env (issue-keys.sh) for our own system, and other teams' keys
+  # per target in /etc/compliance-monitor/tester-targets.json (outside the release directory, so
+  # deploys keep it; remote-up.sh creates it empty). Webhook checks are off for other teams'
+  # systems, which can't reach this container, and on for our own, which delivers to tester:8099
+  # (section 2a).
   tester:
     build:
       context: ../..
@@ -92,6 +94,9 @@ services:
       CONTRACT_WEBHOOKS: "off"
       TESTER_SELF_URLS: https://${SITE_ADDRESS},http://api:8000
       TESTER_SELF_RECEIVER_URL: http://tester:8099/contract-hook
+      TESTER_TARGETS_FILE: /run/tester-targets.json
+    volumes:
+      - /etc/compliance-monitor/tester-targets.json:/run/tester-targets.json:ro
     restart: unless-stopped
 
   # Public entry point: automatic Let's Encrypt certificate for SITE_ADDRESS.

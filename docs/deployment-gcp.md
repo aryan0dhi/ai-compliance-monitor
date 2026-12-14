@@ -52,11 +52,17 @@ them privately. To revoke one, run on the VM:
 The stack also runs the course tester at `https://<SITE_ADDRESS>/tester`
 ([cross-team-testing.md §2a](cross-team-testing.md#2a-tester-service-testsetup-testrun-testreport)).
 Give it keys for the target's `/v1` API: issue a set with `issue-keys.sh tester`, then add
-`CONTRACT_SYSTEM_KEY` (loan-scorer), `CONTRACT_VIEWER_KEY` and `CONTRACT_ADMIN_KEY` to
+`CONTRACT_SYSTEM_KEY` (loan-scorer), `CONTRACT_VIEWER_KEY`, `CONTRACT_ADMIN_KEY`,
+`CONTRACT_REVIEWER_KEY` (without it the Phase 5 checks skip) and `CONTRACT_RESUME_RANKER_KEY` to
 `/opt/compliance-monitor/deploy/gcp/.env` on the VM and run `sudo docker compose up -d tester`.
 To test our own system from it, use `target_url` `http://api:8000` (inside the VM) or the public
-URL; for those two the webhook checks (AC-02, AC-04) run too. To test a podmate's system, either put their keys in `.env` for that run, or mount a
-`TESTER_TARGETS_FILE` (§2a) into the tester container; the compose file mounts none by default.
+URL; for those two the webhook checks (AC-02, AC-04) run too.
+
+To test a podmate's system, put their keys in `/etc/compliance-monitor/tester-targets.json` on
+the VM (`TESTER_TARGETS_FILE`, §2a), keyed by the URL their `target_url` will be; a trailing slash
+or letter case doesn't matter. `remote-up.sh` creates it as `{}` (owner uid 1000, mode 600) and
+deploys keep it. It holds other teams' secrets: never copy it into the repository. Edit it with
+`sudo`, then run `sudo docker compose restart tester`; the API and database are untouched.
 
 ## Operate
 
