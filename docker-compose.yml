@@ -29,6 +29,9 @@ services:
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
       UVICORN_RELOAD: "true"
+      # Count the lines run while the API starts in GET /test/report's code coverage (D-19,
+      # app/_startup_coverage.py). API only: the worker and tester don't set it.
+      TEST_COVERAGE_AT_STARTUP: "1"
       # Integration tests fail (instead of skipping) if PostgreSQL is unreachable.
       REQUIRE_POSTGRES: "1"
     ports:

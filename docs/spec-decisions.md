@@ -426,6 +426,13 @@ choices to each team. Spec: [docs/testing-interface/system-openapi.yaml](testing
   exist). The worker process and the testing interface's own modules aren't measured. When
   measurement isn't possible (coverage.py not installed, or the process already runs under
   `coverage run`), `covered` and `total` are `null` and `basis` says why.
+- **Startup lines (Phase 6).** Lines the API ran while it started (imports, definitions, route
+  registration) run before any session exists, so a session's own measurement can't see them,
+  and they always counted as missed: about half of `app/`, which held the reported figure at
+  13–19% in the Phase 4 and 5 autograder runs. With `TEST_COVERAGE_AT_STARTUP=1` (the `api`
+  service only), `app/_startup_coverage.py` records them once per process, from the first
+  import of `app` until `app.main` has built the app, before any request. Every session's figure
+  adds them, and `basis` names both parts. Never in production.
 - **Lifetime.** Sessions are in memory. After an API restart their reports are `404`, and the
   tester sets up again. The last 100 sessions are kept.
 

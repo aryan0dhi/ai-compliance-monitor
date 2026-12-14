@@ -238,6 +238,15 @@ The deployed test stack builds with `INSTALL_COVERAGE=true` for that. For a comb
 figure, use the compose override below instead. Under it, `/test/report` returns `null` and
 points here, because two coverage measurements can't share a process.
 
+What the per-session number counts: the lines of `app/` the API ran since that session's
+`/test/setup`, plus the lines it ran while the process started (imports, `def`/`class`
+statements, route registration), which happen before any session can begin. The startup lines
+are recorded once per process when `TEST_COVERAGE_AT_STARTUP=1`, which both compose files set on
+the `api` service only (`app/_startup_coverage.py`). The report's `basis` says which of the two
+definitions applies. Before this (Phases 4 and 5), the startup lines, about half of `app/`, always
+counted as missed, so the deployed report showed 13–19% however much of the API a run reached.
+CI's testing-interface step fails if the self-test reports less than 50%.
+
 When a podmate runs their suite against our test deployment, measure which of our code it reached
 by running the API and worker under `coverage` (installed in the dev image):
 

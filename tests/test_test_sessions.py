@@ -11,6 +11,7 @@ import yaml
 from fastapi.testclient import TestClient
 from jsonschema_rs import Draft202012Validator
 
+from app import _startup_coverage
 from app.core.config import AppEnv, Settings
 from app.db.uow import get_uow
 from app.main import create_app
@@ -244,11 +245,10 @@ class TestCoverageMeter:
 
     def test_real_measurement_in_a_clean_process(self):
         # A subprocess, so this measurement and pytest-cov's never share a process.
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_CORE", "COVERAGE"))}
         out = subprocess.run(
             [sys.executable, "-m", "tests.coverage_meter_probe"],
             cwd=ROOT,
-            env=env,
+            env=_clean_env(),
             capture_output=True,
             text=True,
             timeout=120,
@@ -263,3 +263,76 @@ class TestCoverageMeter:
         assert stopped["covered"] is None and stopped["total"] is None
         outer = result["outer"]
         assert outer["covered"] is None and "outer coverage run" in outer["basis"]
+
+
+def _clean_env(**extra: str) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_CORE", "COVERAGE"))}
+    env.pop(_startup_coverage.ENV_FLAG, None)
+    return {**env, **extra}
+
+
+class TestStartupCoverage:
+    """Lines run while the API process starts count in every session (app/_startup_coverage.py)."""
+
+    def test_startup_lines_are_added_to_every_session(self):
+        # A subprocess with the flag set, importing app.main as uvicorn does.
+        out = subprocess.run(
+            [sys.executable, "-m", "tests.startup_coverage_probe"],
+            cwd=ROOT,
+            env=_clean_env(TEST_COVERAGE_AT_STARTUP="1", APP_ENV="test"),
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        assert out.returncode == 0, out.stderr
+        r = json.loads(out.stdout)
+        assert r["files_recorded"] > 50 and r["main_py_lines"] > 0
+        assert not r["still_recording"]  # stopped once app.main built the app
+        first, after, plain = r["first_start"], r["first_after"], r["plain_after"]
+        assert first["basis"] == _startup_coverage_basis() and "started" in first["basis"]
+        assert plain["basis"] != first["basis"]  # no startup lines: the old basis
+        # Startup lines alone are a large share, and a session's own lines come on top.
+        assert plain["covered"] < first["covered"] < after["covered"] <= after["total"]
+        assert after["covered"] - first["covered"] <= plain["covered"]
+        # A new session keeps the startup lines and counts its own lines from zero again.
+        assert r["second_start"] == first and r["second_after"] == after
+
+    def test_off_unless_the_flag_is_set(self, monkeypatch):
+        monkeypatch.delenv(_startup_coverage.ENV_FLAG, raising=False)
+        assert not _startup_coverage.enabled()
+        monkeypatch.setenv(_startup_coverage.ENV_FLAG, "1")
+        monkeypatch.setenv("APP_ENV", "test")
+        assert _startup_coverage.enabled()
+
+    def test_never_in_production(self, monkeypatch):
+        monkeypatch.setenv(_startup_coverage.ENV_FLAG, "1")
+        monkeypatch.setenv("APP_ENV", "Production")
+        assert not _startup_coverage.enabled()
+
+    def test_steps_aside_under_an_outer_coverage_run(self, monkeypatch):
+        import coverage
+
+        monkeypatch.setenv(_startup_coverage.ENV_FLAG, "1")
+        monkeypatch.setenv("APP_ENV", "test")
+        monkeypatch.setattr(_startup_coverage, "_cov", None)
+        monkeypatch.setattr(_startup_coverage, "_lines", None)
+        monkeypatch.setattr(coverage.Coverage, "current", classmethod(lambda cls: object()))
+        _startup_coverage.begin()
+        assert _startup_coverage._cov is None and _startup_coverage.lines() == {}
+
+    def test_finish_without_begin_does_nothing(self, monkeypatch):
+        monkeypatch.setattr(_startup_coverage, "_cov", None)
+        monkeypatch.setattr(_startup_coverage, "_lines", None)
+        _startup_coverage.finish()
+        assert _startup_coverage.lines() == {}
+
+    def test_unrecorded_startup_keeps_the_session_only_basis(self):
+        # This pytest process doesn't set the flag, so nothing was recorded at import.
+        assert _startup_coverage.lines() == {}
+
+
+def _startup_coverage_basis() -> str:
+    from app.modules.testing.code_coverage import BASIS_WITH_STARTUP
+
+    return BASIS_WITH_STARTUP
