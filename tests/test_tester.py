@@ -495,7 +495,27 @@ def test_keys_per_target_come_from_the_targets_file(tester, tmp_path, monkeypatc
     monkeypatch.setenv("TESTER_TARGETS_FILE", str(targets))
     session_id = setup_session(client)
     client.post("/test/run", json={"session_id": session_id})
-    assert calls == [(TARGET, {"CONTRACT_ADMIN_KEY": "their-admin"})]
+    sent = calls[0][1]
+    assert calls[0][0] == TARGET and sent["CONTRACT_ADMIN_KEY"] == "their-admin"
+    # Every other per-system setting is blanked, so ours never reach their system.
+    assert {k for k, v in sent.items() if v == ""} == set(tester_main.PER_SYSTEM_SETTINGS) - {
+        "CONTRACT_ADMIN_KEY"
+    }
+
+
+def test_target_without_an_entry_keeps_our_settings(monkeypatch, tmp_path):
+    targets = tmp_path / "targets.json"
+    targets.write_text(json.dumps({"https://other.example": {"CONTRACT_SYSTEM_KEY": "k"}}))
+    monkeypatch.setenv("TESTER_TARGETS_FILE", str(targets))
+    monkeypatch.delenv("TESTER_SELF_URLS", raising=False)
+    assert tester_main.target_overrides("https://unlisted.example") == {}
+
+
+def test_empty_setting_counts_as_unset(monkeypatch):
+    from tests.contract import conftest as contract_conftest
+
+    monkeypatch.setenv("CONTRACT_SYSTEM_ID", "")
+    assert contract_conftest._env("CONTRACT_SYSTEM_ID", "fixture-id") == "fixture-id"
 
 
 def test_document_operations_are_implemented():
@@ -541,7 +561,7 @@ def test_targets_file_ignores_trailing_slash_and_case(monkeypatch, tmp_path, ask
     targets.write_text(json.dumps({"https://other.example/": {"CONTRACT_SYSTEM_KEY": "k"}}))
     monkeypatch.delenv("TESTER_SELF_URLS", raising=False)
     monkeypatch.setenv("TESTER_TARGETS_FILE", str(targets))
-    assert tester_main.target_overrides(asked) == {"CONTRACT_SYSTEM_KEY": "k"}
+    assert tester_main.target_overrides(asked)["CONTRACT_SYSTEM_KEY"] == "k"
 
 
 # --- Phase 5 coverage (testing interface "Coverage fields"; D-31) --------------------------------

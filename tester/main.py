@@ -124,7 +124,28 @@ def self_target_overrides(target_url: str) -> dict[str, str]:
     }
 
 
+# Settings that describe one team's system. A targets-file entry replaces all of them: the
+# tester's own values (our keys, system id, thresholds) must never reach another team's system.
+PER_SYSTEM_SETTINGS = (
+    "CONTRACT_SYSTEM_KEY",
+    "CONTRACT_VIEWER_KEY",
+    "CONTRACT_ADMIN_KEY",
+    "CONTRACT_REVIEWER_KEY",
+    "CONTRACT_RESUME_RANKER_KEY",
+    "CONTRACT_SYSTEM_ID",
+    "CONTRACT_DRIFT_METRIC",
+    "CONTRACT_DRIFT_LIMIT",
+    "CONTRACT_PERF_METRIC",
+    "CONTRACT_PERF_LIMIT",
+    "CONTRACT_SAMPLING_INTERVAL_S",
+    "CONTRACT_FIXTURES",
+)
+
+
 def target_overrides(target_url: str) -> dict[str, str]:
+    """The suite's settings for this target, on top of this process's environment. A target
+    with an entry in TESTER_TARGETS_FILE gets exactly that entry's per-system settings; one
+    without keeps the environment's (our own deployment, CI)."""
     out = self_target_overrides(target_url)
     path = os.environ.get("TESTER_TARGETS_FILE")
     if path:
@@ -133,6 +154,7 @@ def target_overrides(target_url: str) -> dict[str, str]:
         wanted = target_url.rstrip("/").lower()
         for url, values in targets.items():
             if url.rstrip("/").lower() == wanted:
+                out.update(dict.fromkeys(PER_SYSTEM_SETTINGS, ""))  # empty means unset
                 out.update({k: str(v) for k, v in values.items()})
     return out
 
