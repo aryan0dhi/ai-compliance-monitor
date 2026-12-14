@@ -8,7 +8,9 @@
 		max_size 1MB
 	}
 	# Tester service (course testing interface); the prefix is stripped, so /tester/test/run
-	# reaches the tester's /test/run.
+	# reaches the tester's /test/run. The registry links to /tester, which opens its docs page.
+	redir /tester /tester/docs
+	redir /tester/ /tester/docs
 	handle_path /tester/* {
 		reverse_proxy tester:8100
 	}

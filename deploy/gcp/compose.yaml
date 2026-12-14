@@ -88,7 +88,9 @@ services:
         INSTALL_DEV: "true"
         GIT_SHA: ${GIT_SHA:-unknown}
     image: compliance-monitor-tester:latest
-    command: ["uvicorn", "tester.main:app", "--host", "0.0.0.0", "--port", "8100", "--proxy-headers"]
+    # --root-path: Caddy serves it under /tester (prefix stripped), so /tester/docs loads
+    # /tester/openapi.json and its "Try it out" calls go to /tester/... rather than the API's.
+    command: ["uvicorn", "tester.main:app", "--host", "0.0.0.0", "--port", "8100", "--proxy-headers", "--root-path", "/tester"]
     env_file: .env
     environment:
       CONTRACT_WEBHOOKS: "off"

@@ -49,7 +49,8 @@ them privately. To revoke one, run on the VM:
 
 ## Tester service
 
-The stack also runs the course tester at `https://<SITE_ADDRESS>/tester`
+The stack also runs the course tester at `https://<SITE_ADDRESS>/tester` (which redirects to its
+interactive docs page, `/tester/docs`)
 ([cross-team-testing.md §2a](cross-team-testing.md#2a-tester-service-testsetup-testrun-testreport)).
 Give it keys for the target's `/v1` API: issue a set with `issue-keys.sh tester`, then add
 `CONTRACT_SYSTEM_KEY` (loan-scorer), `CONTRACT_VIEWER_KEY`, `CONTRACT_ADMIN_KEY`,
