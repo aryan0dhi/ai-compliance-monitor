@@ -201,9 +201,14 @@ ERROR_CASES = {
     ids=lambda v: str(v) if isinstance(v, int) else "case",
 )
 def test_error_body_on_each_status(api, test_routes, status, case):
-    """B-22: {"detail": ...} JSON on every error status, never echoing the request."""
+    """B-22: a JSON error body on every error status, never echoing the request.
+
+    A wrong method is 405 in our service (B-22), but B-22 is our proposal: the agreed pod
+    contract gives no 405 case, and other teams answer 404 NOT_FOUND. Either conforms (D-29).
+    """
     resp = case(api)
-    assert resp.status_code == status, resp.text
+    allowed = {405, 404} if status == 405 else {status}
+    assert resp.status_code in allowed, resp.text
     assert_error_body(resp)
     assert SENTINEL not in resp.text
 
@@ -536,6 +541,10 @@ def test_model5_ex1_serious_incident_flag(
 def test_model5_ex2_not_serious_flag(
     api, fixtures, receiver, test_routes, meta_phases, record_property
 ):
+    # Ex-2 runs on a second monitored system (resume-ranker). A target that has only one
+    # system has no key for it, so the scenario can't be evaluated there: not a failure.
+    if "resume_ranker" not in api.target.keys:
+        pytest.skip("Model 5 Ex-2 needs a second monitored system: set CONTRACT_RESUME_RANKER_KEY")
     run_scenario("Ex-2", api, fixtures, receiver, test_routes, meta_phases, record_property)
 
 

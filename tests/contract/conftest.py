@@ -80,7 +80,7 @@ class Target:
 
 
 def _env(name: str, default: str | None = None) -> str:
-    value = os.environ.get(name, default)
+    value = os.environ.get(name) or default  # empty means unset (the tester blanks ours)
     if value is None:
         pytest.fail(f"{name} is required for the contract suite")
     return value

@@ -700,6 +700,10 @@ keep our own behaviour and record it here.
   says the baseline contract codes every error, but we don't have the baseline's code list, so
   we don't invent names.
 - The contract suite accepts both our body and the delta's `{error_code, message}`.
+- A wrong method: our service answers `405` (B-22, our proposal), but the agreed contract gives
+  no `405` case and Team 8 answer `404 NOT_FOUND`. The contract suite accepts either (Phase 6).
+- Model 5 Ex-2 runs on a second monitored system (resume-ranker). Against a target with one
+  system (no `CONTRACT_RESUME_RANKER_KEY`) the suite skips it with that reason instead of failing.
 
 **A7, implemented.** A disposition on an erased event is `409 ALREADY_ERASED` ("the personal
 data of this event has been erased"). It is checked after the role (`403`), the body (`400`) and
