@@ -1974,9 +1974,9 @@ ruff==0.17.1 \
     --hash=sha256:bd8f5a55b10f371642eacd0e8665a42a8b97da15c9a7187c79e697b77b5e0ce4 \
     --hash=sha256:ce05e6f3973611d9550a600e04bb531061e368baba31610eb57c1509a8f21a0a
     # via ai-compliance-monitor (pyproject.toml)
-schemathesis==4.32.0 \
-    --hash=sha256:7d34ff8f81b5d902eef3f01c5a4a81ecd8839d91a8b3d0f744c165c350022f9f \
-    --hash=sha256:da22f517d35508b5429e7a0bfb497686dd72d8a8cb11cc351e45f0165a42b21b
+schemathesis==4.36.0 \
+    --hash=sha256:109d102992466fcd02a6b28ef7132010f658d65c17adcc9c69d38e8a69ee0d62 \
+    --hash=sha256:9075a0e41f66b14345524246207edccaa27fd76b2db3655b5fd8ddd6be93b50d
     # via ai-compliance-monitor (pyproject.toml)
 sortedcontainers==2.4.0 \
     --hash=sha256:25caa5a06cc30b6b83d11423433f65d1f9d76c4c6a0c90e3379eaa43b9bfdb88 \
